@@ -19,8 +19,8 @@ The sidebar lists every task, in one section per status, in the Kanban's order.
 | **Dropped** | Given up. | collapsed |
 
 A pinned task shows only under Pinned. A note with a status pk does not know is listed under **Other**. Sections with no
-tasks are left out. Inside a section, the most recently active task comes first; the row's glyph shows what its agent
-is doing.
+tasks are left out. Inside a section, the newest note comes first (by its `created` day, then by title), so rows stay
+put while agents work; the row's glyph shows what its agent is doing.
 
 A task whose status changes, in Heed or outside it (Obsidian, an agent, a cron job), moves to its new section. Its
 tabs, terminals and agents stay as they were.

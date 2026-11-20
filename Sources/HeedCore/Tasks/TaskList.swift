@@ -100,7 +100,7 @@ public enum TaskGroup: String, CaseIterable, Sendable, Codable {
 }
 
 /// The tasks as the sidebar lists them: every task, in a section per status (pinned ones under Pinned, by title, so
-/// their `'1`..`'9` stay put; the others most recently active first). A collapsed section shows its header and count
+/// their `'1`..`'9` stay put; the others newest note first). A collapsed section shows its header and count
 /// only: its rows are not in `ordered`, so `j`/`k`, `gg`/`G`, `{`/`}`, counts and line numbers walk the rows you see.
 public struct TaskList: Sendable {
     public struct Section: Sendable {
@@ -126,13 +126,28 @@ public struct TaskList: Sendable {
         let grouped = Dictionary(grouping: tasks, by: TaskGroup.of)
         sections = TaskGroup.allCases.compactMap { group in
             guard let members = grouped[group], !members.isEmpty else { return nil }
-            let sorted = group == .pinned
-                ? members.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-                : members.sorted { ($0.lastActivity, $1.id) > ($1.lastActivity, $0.id) }
+            let sorted = group == .pinned ? members.sorted(by: Self.byTitle) : members.sorted(by: Self.newestFirst)
             return Section(group: group, tasks: sorted, collapsed: collapsed.contains(group))
         }
         all = sections.flatMap(\.tasks)
         ordered = sections.filter { !$0.collapsed }.flatMap(\.tasks)
+    }
+
+    private static func byTitle(_ lhs: WorkTask, _ rhs: WorkTask) -> Bool {
+        switch lhs.title.localizedStandardCompare(rhs.title) {
+        case .orderedAscending: true
+        case .orderedDescending: false
+        case .orderedSame: lhs.id < rhs.id
+        }
+    }
+
+    /// By the note's `created` day, newest first (one pk hasn't dated yet first of all), then by title. Never by
+    /// activity: a row moves only when its task is created, renamed or changes section, not as its agent works.
+    private static func newestFirst(_ lhs: WorkTask, _ rhs: WorkTask) -> Bool {
+        guard lhs.created != rhs.created else { return byTitle(lhs, rhs) }
+        guard let left = lhs.created else { return true }
+        guard let right = rhs.created else { return false }
+        return left > right
     }
 
     public func rollup(of id: String) -> TaskRollup { rollups[id] ?? TaskRollup(agent: nil) }
