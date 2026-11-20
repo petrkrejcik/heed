@@ -76,9 +76,17 @@ struct TaskListTests {
         #expect(list.rollup(of: "t").needsYou)
     }
 
-    @Test func mostRecentlyActiveFirstInAGroup() {
-        let list = TaskList([task("old", ago: 100), task("new", ago: 1), task("mid", ago: 50)])
-        #expect(list.ordered.map(\.id) == ["new", "mid", "old"])
+    @Test func newestNoteFirstInAGroupWhateverTheActivity() {
+        func dated(_ id: String, _ created: String?, ago: Double) -> WorkTask {
+            var task = task(id, ago: ago)
+            task.created = created
+            return task
+        }
+        let list = TaskList([
+            dated("old", "2026-10-01", ago: 1), dated("b", "2026-11-02", ago: 100), dated("a", "2026-11-02", ago: 50),
+            dated("undated", nil, ago: 200),
+        ])
+        #expect(list.ordered.map(\.id) == ["undated", "a", "b", "old"])
     }
 
     @Test func relativeLineNumbers() {

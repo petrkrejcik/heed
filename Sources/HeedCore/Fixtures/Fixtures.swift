@@ -60,7 +60,7 @@ public enum Fixtures {
             WorkTask(
                 id: "t1", title: "Kibana main", status: .inProgress, pinned: true, branch: "main",
                 notePath: "\(notes)/Kibana main.md", port: 5601, running: true, kibanaURL: "http://localhost:5601",
-                lastActivity: ago(40)
+                created: "2026-06-29", lastActivity: ago(40)
             ),
             WorkTask(
                 id: "t2", title: "Fix image upload 403", status: .inProgress, issue: issueURL(299_433),
@@ -68,45 +68,47 @@ public enum Fixtures {
                 worktree: upload, branch: "299433-fix-image-upload-403",
                 notePath: "\(notes)/Fix image upload 403.md", port: 5602, running: true,
                 kibanaURL: "http://localhost:5602", epic: "Chat attachments",
-                lastActivity: ago(2)
+                created: "2026-11-12", lastActivity: ago(2)
             ),
             WorkTask(
                 id: "t3", title: "Review PR 299044 - Timeline freeze", status: .inProgress, kind: "review",
                 pr: pullURL(299_044), worktree: review, branch: "review-299044-timeline-freeze",
                 notePath: "\(notes)/Review PR 299044 - Timeline freeze.md", port: 5603, running: false,
-                lastActivity: ago(57)
+                created: "2026-11-10", lastActivity: ago(57)
             ),
             WorkTask(
                 id: "t4", title: "Chat input cmd+z breaks after paste", status: .blocked, issue: issueURL(298_812),
                 pr: pullURL(298_830), worktree: undo, branch: "298812-chat-input-cmd-z",
                 notePath: "\(notes)/Chat input cmd+z breaks after paste.md", port: 5604, running: false,
-                lastActivity: ago(60 * 26)
+                created: "2026-11-03", lastActivity: ago(60 * 26)
             ),
             WorkTask(
                 id: "t5", title: "Investigate SSE batching", status: .inProgress, pr: pullURL(299_480),
-                notePath: "\(notes)/Investigate SSE batching.md", lastActivity: ago(1)
+                notePath: "\(notes)/Investigate SSE batching.md", created: "2026-11-18", lastActivity: ago(1)
             ),
             WorkTask(
                 id: "t6", title: "Upgrade the chat to EUI 101", status: .done, pr: pullURL(298_140),
-                notePath: "\(notes)/Upgrade the chat to EUI 101.md", lastActivity: ago(60 * 50)
+                notePath: "\(notes)/Upgrade the chat to EUI 101.md", created: "2026-10-14", lastActivity: ago(60 * 50)
             ),
             WorkTask(
                 id: "t7", title: "Document the chat API", status: .toDo,
-                notePath: "\(notes)/Document the chat API.md", lastActivity: ago(60 * 70)
+                notePath: "\(notes)/Document the chat API.md", created: "2026-11-05", lastActivity: ago(60 * 70)
             ),
             WorkTask(
                 id: "t8", title: "Keep scroll position on new messages", status: .readyForReview,
                 pr: pullURL(298_901), worktree: scroll, branch: "298760-keep-scroll",
                 notePath: "\(notes)/Keep scroll position on new messages.md", port: 5605, running: false,
-                lastActivity: ago(60 * 5)
+                created: "2026-10-30", lastActivity: ago(60 * 5)
             ),
             WorkTask(
                 id: "t9", title: "Conversation list flickers when renaming", status: .toDo, issue: issueURL(299_120),
-                notePath: "\(notes)/Conversation list flickers when renaming.md", lastActivity: ago(60 * 20)
+                notePath: "\(notes)/Conversation list flickers when renaming.md", created: "2026-11-11",
+                lastActivity: ago(60 * 20)
             ),
             WorkTask(
                 id: "t10", title: "Try a streaming markdown renderer", status: .dropped,
-                notePath: "\(notes)/Try a streaming markdown renderer.md", lastActivity: ago(60 * 30)
+                notePath: "\(notes)/Try a streaming markdown renderer.md", created: "2026-10-20",
+                lastActivity: ago(60 * 30)
             ),
         ].map { task in
             var task = task

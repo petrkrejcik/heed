@@ -99,9 +99,9 @@ struct ResumeTests {
 
     @Test func formTicksActiveTasksAndToggles() {
         var domain = world([("w", [(.working, "a")]), ("d", [(.done, "b")])])
-        // Listed as the sidebar lists them: the most recently active first.
-        domain.tasks[0].lastActivity = Date(timeIntervalSince1970: 2)
-        domain.tasks[1].lastActivity = Date(timeIntervalSince1970: 1)
+        // Listed as the sidebar lists them: the newest note first.
+        domain.tasks[0].created = "2026-11-02"
+        domain.tasks[1].created = "2026-11-01"
         var form = ResumeForm(candidates: Resume.candidates(domain: domain, settings: .default, integration: nil))
         #expect(form.chosen.map(\.id) == ["w"])
         _ = form.handle(KeyStroke("j"))
