@@ -17,6 +17,9 @@
   <dict>
     <key>NSAllowsArbitraryLoadsInWebContent</key><true/>
   </dict>
+  <!-- Programs in a terminal pane (Claude Code's voice input) ask for the microphone as Heed. Without this string
+       macOS denies them silently, with no prompt. -->
+  <key>NSMicrophoneUsageDescription</key><string>A program running in a Heed terminal would like to use your microphone.</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
