@@ -266,14 +266,25 @@ struct ViewBindingClashTests {
         #expect(Keymaps.build().problems.isEmpty)
     }
 
-    @Test func browserStyleTabKeysWorkInNormalAndInsert() {
+    @Test func controlTabSwitchesTabsInNormalAndInsert() {
+        var engine = engine()
+        // ⌃⇧Tab arrives as Tab with control and shift (a named key keeps its shift).
+        #expect(engine.handle(KeyStroke("Tab", .control)) == .run(CommandInvocation(name: "tab.next")))
+        #expect(engine.handle(KeyStroke("Tab", [.control, .shift])) == .run(CommandInvocation(name: "tab.prev")))
+        engine.enter(.insert)
+        #expect(engine.handle(KeyStroke("Tab", [.control, .shift])) == .run(CommandInvocation(name: "tab.prev")))
+        #expect(engine.handle(KeyStroke("Tab", .control)) == .run(CommandInvocation(name: "tab.next")))
+        #expect(engine.handle(KeyStroke("Tab")) == .terminal)
+    }
+
+    @Test func commandShiftBracketsSwitchTasks() {
         var engine = engine()
         // ⌘⇧] arrives as ⌘} (macOS keeps shift in the character).
-        #expect(engine.handle(KeyStroke("}", .command)) == .run(CommandInvocation(name: "tab.next")))
+        #expect(engine.handle(KeyStroke("}", .command)) == .run(CommandInvocation(name: "task.next")))
+        #expect(engine.handle(KeyStroke("{", .command)) == .run(CommandInvocation(name: "task.prev")))
         #expect(engine.handle(KeyStroke("}")) == .run(CommandInvocation(name: "group.next")))
         engine.enter(.insert)
-        #expect(engine.handle(KeyStroke("{", .command)) == .run(CommandInvocation(name: "tab.prev")))
-        #expect(engine.handle(KeyStroke("}", .command)) == .run(CommandInvocation(name: "tab.next")))
+        #expect(engine.handle(KeyStroke("}", .command)) == .run(CommandInvocation(name: "task.next")))
         #expect(engine.handle(KeyStroke("{")) == .terminal)
     }
 

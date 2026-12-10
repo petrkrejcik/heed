@@ -25,8 +25,8 @@ This page is generated from the code (`mise run shots`).
 | `section.toggle` `[pinned|todo|in progress|blocked|review|done|dropped]` | `za` | collapse / expand a sidebar section: the cursor's, or one by name |
 | `task.filter` | `/` | filter the current view (typed in the status bar) |
 | `filter.clear` |  | clear the current view's filter |
-| `task.next` | `<D-J>`, `<D-J>` (INSERT) | next task in the sidebar, also while you type (you keep typing in its terminal) |
-| `task.prev` | `<D-K>`, `<D-K>` (INSERT) | previous task in the sidebar, also while you type |
+| `task.next` | `<D-}>`, `<D-}>` (INSERT) | next task in the sidebar, also while you type (you keep typing in its terminal) |
+| `task.prev` | `<D-{>`, `<D-{>` (INSERT) | previous task in the sidebar, also while you type |
 | `task.attention` | `ga` | next task needing you |
 | `task.pin` | `m` | pin / unpin task (in its note) |
 | `task.back` | `''` | back to previous task |
@@ -54,8 +54,8 @@ This page is generated from the code (`mise run shots`).
 | `pane.zoom` | `<C-w>z` | zoom pane: it fills the task's area |
 | `pane.close` | `<C-w>q` | close the pane: its tabs join the pane beside it |
 | `tab.close` | `<D-w>` (INSERT) | close the tab |
-| `tab.next` | `gt`, `<D-}>`, `<D-}>` (INSERT) | next tab in this pane |
-| `tab.prev` | `gT`, `<D-{>`, `<D-{>` (INSERT) | previous tab in this pane |
+| `tab.next` | `gt`, `<C-Tab>`, `<C-Tab>` (INSERT) | next tab in this pane |
+| `tab.prev` | `gT`, `<C-S-Tab>`, `<C-S-Tab>` (INSERT) | previous tab in this pane |
 | `tab.new` | `gn` | new tab with a shell, in this pane |
 | `tab.open` | `<D-t>`, `<D-t>` (INSERT) | new tab in this pane: pick a terminal or a web page |
 | `tab.agent` | `gc` | the task's agent: its tab, else the agent closed last (resumed), else a new one |
