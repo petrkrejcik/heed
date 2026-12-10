@@ -184,16 +184,26 @@ struct BrowserKeyTests {
         #expect(press(&engine, "<D-D>") == [.run(CommandInvocation(name: "pane.split.below"))])
     }
 
-    @Test func commandShiftJAndKSwitchTasksWhileTyping() {
+    @Test func commandShiftBracketsSwitchTasksWhileTyping() {
         var engine = engine()
         engine.enter(.insert)
-        #expect(press(&engine, "<D-J>") == [.run(CommandInvocation(name: "task.next"))])
-        #expect(press(&engine, "<D-K>") == [.run(CommandInvocation(name: "task.prev"))])
+        #expect(press(&engine, "<D-}>") == [.run(CommandInvocation(name: "task.next"))])
+        #expect(press(&engine, "<D-{>") == [.run(CommandInvocation(name: "task.prev"))])
         #expect(engine.mode == .insert)
-        #expect(press(&engine, "<D-j>") == [.terminal])
+        #expect(press(&engine, "<D-J>") == [.terminal])
         engine.enter(.normal)
-        #expect(press(&engine, "<D-J>") == [.run(CommandInvocation(name: "task.next"))])
-        #expect(press(&engine, "<D-K>") == [.run(CommandInvocation(name: "task.prev"))])
+        #expect(press(&engine, "<D-}>") == [.run(CommandInvocation(name: "task.next"))])
+        #expect(press(&engine, "<D-{>") == [.run(CommandInvocation(name: "task.prev"))])
+        #expect(press(&engine, "<D-K>") == [.unbound([KeyStroke("K", .command)])])
+    }
+
+    @Test func pageKeepsCommandBracketsForHistory() {
+        var engine = engine()
+        engine.paneScope = "browser"
+        engine.enter(.insert)
+        #expect(press(&engine, "<D-[>") == [.run(CommandInvocation(name: "browser.back"))])
+        #expect(press(&engine, "<D-}>") == [.run(CommandInvocation(name: "task.next"))])
+        #expect(press(&engine, "<C-Tab>") == [.run(CommandInvocation(name: "tab.next"))])
     }
 
     @Test func noCommandNumberKeys() {

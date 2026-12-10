@@ -16,7 +16,7 @@ as in vim.
 | `⌃w h` `⌃w j` `⌃w k` `⌃w l` | Focus the pane left, below, above, right (`h` and `l` alone work too) |
 | `⌃w z` | Zoom the focused pane (again to unzoom) |
 | `⌃w q` | Close the focused pane; its tabs join the pane beside it, so nothing stops |
-| `gt` / `gT` | Next / previous tab of the focused pane (also `⌘⇧]` / `⌘⇧[`, in INSERT too) |
+| `gt` / `gT` | Next / previous tab of the focused pane (also `⌃⇥` / `⌃⇧⇥`, in INSERT too) |
 | `⌘T` | New tab in the focused pane: `t` a terminal, `b` a web page, `n` a note, `f` the task's [Files tab](files.md), `↩` the kind you picked last, `⎋` nothing |
 | `gn` | New tab with a shell in the focused pane (or click a pane's `+`) |
 | `gc` | The task's agent: to its tab; when it was closed, it comes back with its conversation; else a new agent |

@@ -1415,7 +1415,7 @@ final class AppModel {
         }
     }
 
-    /// `⌘⇧J` / `⌘⇧K`: the next or previous task, as `j` / `k` in the sidebar, from any view and from INSERT. Typing
+    /// `⌘⇧]` / `⌘⇧[`: the next or previous task, as `j` / `k` in the sidebar, from any view and from INSERT. Typing
     /// goes on in the task's focused tab when it is a terminal; anything else is NORMAL, as a tab switch is.
     private func stepTask(by delta: Int) {
         let typing = mode == .insert
@@ -4027,12 +4027,13 @@ final class AppModel {
         return false
     }
 
-    /// A page's own chord (`[keys.browser]`) or a ⌘ chord Heed binds (⌘T, ⌘⇧]) while you type in its address field:
-    /// it still reaches Heed. Other ⌘ keys (⌘A, ⌘V) are the field's.
+    /// A page's own chord (`[keys.browser]`) or a ⌘ or ⌃Tab chord Heed binds (⌘T, ⌘⇧], ⌃Tab) while you type in its
+    /// address field: it still reaches Heed. Other ⌘ keys (⌘A, ⌘V) are the field's.
     func isPageChord(_ stroke: KeyStroke) -> Bool {
         guard editingAddress != nil else { return false }
         if case .command = engine.scopedKeymaps["browser"]?.lookup([stroke]) { return true }
-        guard stroke.modifiers.contains(.command), case .command = engine.keymaps[.normal]?.lookup([stroke]) else {
+        let chord = stroke.modifiers.contains(.command) || stroke.key == "Tab" && stroke.modifiers.contains(.control)
+        guard chord, case .command = engine.keymaps[.normal]?.lookup([stroke]) else {
             return false
         }
         return true

@@ -7,7 +7,7 @@ public enum DefaultKeys {
     public static let normal: [(String, String)] = [
         ("j", "row.next"), ("k", "row.prev"), ("<Down>", "row.next"), ("<Up>", "row.prev"),
         ("gg", "row.first"), ("G", "row.last"), ("/", "task.filter"),
-        ("<D-J>", "task.next"), ("<D-K>", "task.prev"),
+        ("<D-}>", "task.next"), ("<D-{>", "task.prev"),
         ("<C-d>", "row.halfpage.down"), ("<C-u>", "row.halfpage.up"), ("}", "group.next"), ("{", "group.prev"),
         ("h", "pane.left"), ("l", "pane.right"),
         ("o", "task.new"), ("ga", "task.attention"), ("m", "task.pin"), ("''", "task.back"),
@@ -19,7 +19,7 @@ public enum DefaultKeys {
         ("<C-w>v", "pane.split.right"), ("<C-w>s", "pane.split.below"), ("<C-w>z", "pane.zoom"),
         ("<C-w>q", "pane.close"), ("<C-w>h", "pane.left"), ("<C-w>l", "pane.right"), ("<C-w>j", "pane.down"),
         ("<C-w>k", "pane.up"),
-        ("gt", "tab.next"), ("gT", "tab.prev"), ("<D-}>", "tab.next"), ("<D-{>", "tab.prev"), ("gn", "tab.new"),
+        ("gt", "tab.next"), ("gT", "tab.prev"), ("<C-Tab>", "tab.next"), ("<C-S-Tab>", "tab.prev"), ("gn", "tab.new"),
         ("gc", "tab.agent"), ("<D-t>", "tab.open"),
         ("gs", "view.tasks"), ("gm", "view.inbox"), ("gi", "view.issues"), ("gp", "view.prs"),
         ("go", "overlay.item"), ("gd", "tab.diff"), ("gf", "files.pick"), ("gN", "note.pick"), ("gS", "pr.task"),
@@ -40,9 +40,9 @@ public enum DefaultKeys {
 
     public static let insert: [(String, String)] = [
         (insertEscape, "mode.normal"), ("<S-Esc>", "mode.normal"), ("<D-/>", "overlay.help"),
-        ("<D-t>", "tab.open"), ("<D-}>", "tab.next"), ("<D-{>", "tab.prev"), ("<D-w>", "tab.close"),
+        ("<D-t>", "tab.open"), ("<C-Tab>", "tab.next"), ("<C-S-Tab>", "tab.prev"), ("<D-w>", "tab.close"),
         ("<D-d>", "pane.split.right"), ("<D-D>", "pane.split.below"),
-        ("<D-J>", "task.next"), ("<D-K>", "task.prev"),
+        ("<D-}>", "task.next"), ("<D-{>", "task.prev"),
     ]
 
     public static let command: [(String, String)] = [
