@@ -44,14 +44,26 @@ public struct PkTask: Hashable, Sendable, Codable {
     public var created: String?
     /// The note's `tags` property; nil from a pk that does not send it.
     public var tags: [String]?
+    /// The note's `cost_usd`, `tokens_in`, `tokens_out`; nil when it has none or pk does not send them.
+    public var costUsd: Double?
+    public var tokensIn: Int?
+    public var tokensOut: Int?
+
+    /// The three, when the note has a cost.
+    public var usage: NoteUsage? {
+        costUsd.map { NoteUsage(costUSD: $0, tokensIn: tokensIn ?? 0, tokensOut: tokensOut ?? 0) }
+    }
 
     public init(
         id: String?, title: String, status: String, pinned: Bool = false, kind: String? = nil, issue: String? = nil,
         pr: String? = nil, worktree: String? = nil, branch: String? = nil, port: Int? = nil, running: Bool = false,
         kibanaUrl: String? = nil, notePath: String? = nil, epic: String? = nil, created: String? = nil,
-        tags: [String]? = nil
+        tags: [String]? = nil, costUsd: Double? = nil, tokensIn: Int? = nil, tokensOut: Int? = nil
     ) {
         self.tags = tags
+        self.costUsd = costUsd
+        self.tokensIn = tokensIn
+        self.tokensOut = tokensOut
         self.kibanaUrl = kibanaUrl
         self.id = id
         self.title = title
@@ -217,6 +229,18 @@ public struct PkBridge: Sendable {
             var pinned: Bool
         }
         return try await call("task.pin", Params(id: id, pinned: pinned), as: TaskResult.self).task
+    }
+
+    /// What the task's agents cost so far, all of it (not an increment): `cost_usd`, `tokens_in`, `tokens_out`.
+    public func setUsage(_ id: String, _ usage: NoteUsage) async throws -> PkTask {
+        struct Params: Encodable, Sendable {
+            var id: String
+            var costUsd: Double
+            var tokensIn: Int
+            var tokensOut: Int
+        }
+        let params = Params(id: id, costUsd: usage.costUSD, tokensIn: usage.tokensIn, tokensOut: usage.tokensOut)
+        return try await call("task.usage", params, as: TaskResult.self).task
     }
 
     /// An `elastic/kibana` issue or PR URL.

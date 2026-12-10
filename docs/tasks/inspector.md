@@ -9,12 +9,24 @@ The inspector, on the right of the Tasks view, shows the selected task's surroun
 ![The inspector: the task's status, checkout and Kibana, its PR and issue, and its two agents](../images/shots/tasks/inspector.png)
 
 - **Task**: its status, its checkout (the worktree, or `~/www/kibana`), the branch, whether Kibana runs and on which
-  port, its epic and its note.
+  port, its epic and its note. Then what its Claude agents have cost: the estimated dollars and the tokens sent and
+  received. See [What a task costs](#what-a-task-costs).
 - **Links**: the task's PR, then its issue. The PR shows its checks bar, its review state, its
   [state](../github/pr-overlay.md#the-state-of-a-pr), and the first green rule holding it back. A merged or closed PR
   keeps its checks as they finished and says it is done. The issue shows its title and whether it is open.
 - **Agents**: each agent tab with its state and what it is doing. Under each, the latest states it reported, newest
   first. A turn's working steps show while it runs and fold away once it ends, leaving how it ended.
+
+## What a task costs
+
+Every time a Claude agent of the task ends a turn, Heed counts the tokens in its conversation, including its
+subagents and the keep-warm pings. Heed writes the total into the task's note as `cost_usd`, `tokens_in` and
+`tokens_out`, at most once a minute, so the note keeps it after a restart. A conversation counts from its start, but
+only once it ends a turn in Heed: a task whose agents never run again has no figure.
+
+The dollars are an estimate from Anthropic's list prices, per model. Hover over the line to see the split by model. A
+model Heed has no price for counts its tokens but no dollars, and the line says so. Set or correct the prices in the
+[`[prices]` section](../configuration/reference.md) of `config.toml`.
 
 ## Links
 

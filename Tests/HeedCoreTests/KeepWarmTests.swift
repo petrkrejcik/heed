@@ -136,7 +136,10 @@ struct ClaudePingTests {
          "cache_read_input_tokens":77394,"output_tokens":5}}
         """
         let result = try ClaudePing.result(fromJSON: Data(json.utf8))
-        #expect(result == ClaudePing.Result(read: 77394, written: 3238, cost: 0.0412, seconds: 3.3))
+        #expect(result == ClaudePing.Result(
+            read: 77394, written: 3238, cost: 0.0412, seconds: 3.3,
+            tokens: TokenCounts(input: 3, output: 5, cacheRead: 77394, cacheWrite5m: 3238)
+        ))
         #expect(throws: ClaudePing.Failure.self) {
             try ClaudePing.result(fromJSON: Data(#"{"is_error":true,"result":"No conversation found"}"#.utf8))
         }

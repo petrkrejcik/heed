@@ -18,11 +18,14 @@ public struct Domain: Hashable, Sendable, Codable {
     public var collapsed: Set<TaskGroup>
     /// The vault's tag colours (its Tag Colors plugin), cached so the tags draw in colour at launch.
     public var tagColors: TagColors
+    /// What each task's agents used, by task id: Heed's count, of which the note keeps the sum.
+    public var usage: [String: TaskUsage]
 
     public init(
         tasks: [WorkTask] = [], layouts: [String: TaskLayout] = [:], agents: [String: AgentTab] = [:],
         github: GitHubState = GitHubState(), pullDetails: [String: PullDetail] = [:],
-        collapsed: Set<TaskGroup> = TaskGroup.collapsedByDefault, tagColors: TagColors = .none
+        collapsed: Set<TaskGroup> = TaskGroup.collapsedByDefault, tagColors: TagColors = .none,
+        usage: [String: TaskUsage] = [:]
     ) {
         self.tasks = tasks
         self.layouts = layouts
@@ -31,16 +34,18 @@ public struct Domain: Hashable, Sendable, Codable {
         self.pullDetails = pullDetails
         self.collapsed = collapsed
         self.tagColors = tagColors
+        self.usage = usage
     }
 
     public static let empty = Domain()
 
     enum CodingKeys: String, CodingKey {
-        case tasks, layouts, agents, github, pullDetails, collapsed, tagColors
+        case tasks, layouts, agents, github, pullDetails, collapsed, tagColors, usage
     }
 
     /// A cache from before sections collapsed loads with the defaults; a section name this build does not know is
-    /// skipped, so neither throws the cache away. One from before tag colours has none until the vault is read.
+    /// skipped, so neither throws the cache away. One from before tag colours has none until the vault is read, and
+    /// one from before usage counts from the notes' figures.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         tasks = try container.decode([WorkTask].self, forKey: .tasks)
@@ -51,6 +56,7 @@ public struct Domain: Hashable, Sendable, Codable {
         collapsed = try container.decodeIfPresent([String].self, forKey: .collapsed)
             .map { Set($0.compactMap(TaskGroup.init(rawValue:))) } ?? TaskGroup.collapsedByDefault
         tagColors = try container.decodeIfPresent(TagColors.self, forKey: .tagColors) ?? .none
+        usage = try container.decodeIfPresent([String: TaskUsage].self, forKey: .usage) ?? [:]
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -62,6 +68,7 @@ public struct Domain: Hashable, Sendable, Codable {
         try container.encode(pullDetails, forKey: .pullDetails)
         try container.encode(collapsed.map(\.rawValue).sorted(), forKey: .collapsed)
         try container.encode(tagColors, forKey: .tagColors)
+        try container.encode(usage, forKey: .usage)
     }
 
     public func task(_ id: String) -> WorkTask? { tasks.first { $0.id == id } }
@@ -91,6 +98,8 @@ public enum DomainChange: Hashable, Sendable, Codable {
     case collapsedChanged(Set<TaskGroup>)
     /// The vault's tag colours were read.
     case tagColorsRead(TagColors)
+    /// A task's agents' usage, all of it.
+    case usageChanged(task: String, TaskUsage)
 }
 
 public extension Domain {
@@ -108,6 +117,7 @@ public extension Domain {
                 agents[pane.id] = nil
             }
             layouts[id] = nil
+            usage[id] = nil
         case let .layoutChanged(task, layout):
             var layout = layout
             let kept = Set(layout.panes.map(\.id))
@@ -134,6 +144,8 @@ public extension Domain {
             collapsed = groups
         case let .tagColorsRead(colors):
             tagColors = colors
+        case let .usageChanged(task, value):
+            usage[task] = value
         }
     }
 

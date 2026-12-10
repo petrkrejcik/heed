@@ -21,6 +21,8 @@ public struct HeedConfig: Equatable, Sendable {
     public var fileExclusion = FileExclusion()
     /// `[pk] python`: the python of pk's virtualenv; Heed runs `<python> -m pk.bridge` with it.
     public var pkPython = HeedConfig.defaultPkPython
+    /// What tokens cost: the built-in prices with `[prices]` laid over them.
+    public var prices = Prices.builtIn
 
     public static let defaultPkPython = "~/www/pk/.venv/bin/python"
 
@@ -48,6 +50,7 @@ public struct HeedConfig: Equatable, Sendable {
             lhs.tools == rhs.tools,
             lhs.fileExclusion == rhs.fileExclusion,
             lhs.pkPython == rhs.pkPython,
+            lhs.prices == rhs.prices,
         ]
         return !same.contains(false)
     }
@@ -185,6 +188,22 @@ public enum ConfigLoader {
                 config.pkPython = python
             }
         }
+        // [prices]
+        if let table = root.value(at: ["prices"])?.table {
+            var entries: [String: ModelPrice] = [:]
+            for model in table.keys {
+                let numbers = table[model]?.array?.compactMap(\.number)
+                guard let numbers, numbers.count == table[model]?.array?.count, let price = ModelPrice(numbers) else {
+                    problems.append(ConfigProblem(
+                        path: "prices.\(model)",
+                        message: "expected [input, output, 5m cache write, 1h cache write, cache read], $ per million"
+                    ))
+                    continue
+                }
+                entries[model] = price
+            }
+            config.prices = Prices.builtIn.overriding(entries)
+        }
         // [commands]
         config.work.commands = pairs(["commands"]).map { PinnedCommand(name: $0.0, command: $0.1) }
 
@@ -291,6 +310,13 @@ public enum ConfigLoader {
     [pk]
     # The python of pk's virtualenv. Tasks are pk's notes: Heed reads and changes them through `python -m pk.bridge`.
     python = "~/www/pk/.venv/bin/python"
+
+    [prices]
+    # What a task's agents cost (its note's cost_usd, the inspector) is priced as the API would charge. Heed knows
+    # Anthropic's prices of 2026-12-10; a model here replaces or adds one, by the start of its id (the longest
+    # matching one wins; fast mode is "<model>-fast"): $ per million tokens of
+    # [input, output, 5-minute cache write, 1-hour cache write, cache read].
+    # "claude-opus-5-5" = [4, 20, 5, 8, 0.2]
 
     # The agent: claude, overridden field by field. Fields: command, prompt (argument | stdin | paste | file), plan,
     # resume ("{id}" is the agent's session id), and [agents.claude.profiles] of name = command line. Other agents run
