@@ -45,10 +45,11 @@ Each row shows:
 - The title, and the pin number if pinned.
 - Its tags, when it has any (a task with none has no second line). Each keeps its place, so they line up down the
   list. On the left:
-  - The PR's state, as GitHub labels it: green Open, grey Draft, violet Merged, red Closed. After it, the PR's mark
-    when there is something to act on: ✕ a check failed, ⇄ a conflict (or behind), ● open threads or changes
-    requested (see [the state of a PR](../github/pr-overlay.md#the-state-of-a-pr)). Hover it for the number; click it
-    for the PR's page in [the PR panel](../github/pr-page.md), and again to hide it.
+  - The PR's number (`#310230`, as agents and GitHub write it), on its state's colour with GitHub's glyph for it:
+    green Open, grey Draft, violet Merged, red Closed. After it, the PR's mark when there is something to act on: ✕ a
+    check failed, ⇄ a conflict (or behind), ● open threads or changes requested (see
+    [the state of a PR](../github/pr-overlay.md#the-state-of-a-pr)). Hover it for the state's name; click it for the
+    PR's page in [the PR panel](../github/pr-page.md), and again to hide it.
   - The task's note, shown as its tags (the note's `tags:`), each a pill in the colour Obsidian's Kanban gives it
     (the vault's Tag Colors plugin; a tag Obsidian has not coloured yet is grey), or as a note icon when it has no
     tags. Click it to open the note as a tab of the task. When the row is short of room, the tags are cut first.
