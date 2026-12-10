@@ -239,17 +239,18 @@ struct TagButton<Label: View>: View {
     }
 }
 
-/// A task's PR as GitHub labels its state: a filled pill, green Open, grey Draft, violet Merged, red Closed, all as
-/// wide as Merged. After it, the CI or review mark when there is something to act on (failing, conflict, threads), in
-/// a place kept for it either way. The number is in the tooltip.
+/// A task's PR: its number on a filled pill coloured as GitHub colours its state, with GitHub's glyph for it: green
+/// Open, grey Draft, violet Merged, red Closed, all as wide as a six-digit number. The state's name is in the tooltip.
+/// After it, the CI or review mark when there is something to act on (failing, conflict, threads), in a place kept
+/// for it either way.
 struct PullTagMark: View {
     let tag: PullTag
 
     var body: some View {
         HStack(spacing: 3) {
-            ZStack {
-                label("Merged").hidden()
-                label(tag.state?.label ?? "PR")
+            ZStack(alignment: .leading) {
+                label("#000000").hidden()
+                label("#\(tag.number)")
             }
             .foregroundStyle(tag.state == nil ? Theme.fg2 : Theme.ink)
             .padding(.horizontal, 6)
@@ -268,7 +269,7 @@ struct PullTagMark: View {
     private func label(_ text: String) -> some View {
         HStack(spacing: 3) {
             PullGlyph(state: tag.state).frame(width: 9, height: 9)
-            Text(text).font(Theme.ui(10.5, weight: .semibold))
+            Text(text).font(Theme.ui(10.5, weight: .semibold)).monospacedDigit()
         }
     }
 
@@ -284,7 +285,7 @@ struct PullTagMark: View {
 
     private var help: String {
         let alert = tag.alert.map { " · " + PullMark(status: $0).text } ?? ""
-        return "PR #\(tag.number) \(tag.state?.rawValue ?? "not synced yet")\(alert). Click to open it."
+        return "PR #\(tag.number) \(tag.state?.label ?? "not synced yet")\(alert). Click to open it."
     }
 }
 
