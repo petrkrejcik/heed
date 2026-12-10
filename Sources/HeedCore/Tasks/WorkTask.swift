@@ -103,6 +103,9 @@ public struct WorkTask: Identifiable, Hashable, Sendable, Codable {
 
     /// Optional so a cache from before tags still loads.
     private var noteTags: [String]?
+    /// What the note says the task's agents cost (pk's `cost_usd`, `tokens_in`, `tokens_out`); nil when it says
+    /// nothing.
+    public var noteUsage: NoteUsage?
     public var lastActivity: Date
     /// What happened, coarsely: started, resumed, ended. Capped.
     public var timeline: [TimelineEvent]
@@ -112,9 +115,10 @@ public struct WorkTask: Identifiable, Hashable, Sendable, Codable {
         pinned: Bool = false, kind: String? = nil, issue: String? = nil, pr: String? = nil, worktree: String? = nil,
         branch: String? = nil, notePath: String? = nil, port: Int? = nil, running: Bool = false,
         kibanaURL: String? = nil, epic: String? = nil, created: String? = nil, tags: [String] = [],
-        lastActivity: Date = Date(), timeline: [TimelineEvent] = []
+        noteUsage: NoteUsage? = nil, lastActivity: Date = Date(), timeline: [TimelineEvent] = []
     ) {
         noteTags = tags
+        self.noteUsage = noteUsage
         self.kibanaURL = kibanaURL
         self.id = id
         self.title = title

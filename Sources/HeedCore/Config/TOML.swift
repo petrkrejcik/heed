@@ -14,6 +14,15 @@ public indirect enum TOMLValue: Equatable, Sendable {
 
     public var string: String? { if case let .string(value) = self { value } else { nil } }
     public var integer: Int? { if case let .integer(value) = self { value } else { nil } }
+    /// An integer or a float.
+    public var number: Double? {
+        switch self {
+        case let .integer(value): Double(value)
+        case let .float(value): value
+        default: nil
+        }
+    }
+
     public var bool: Bool? { if case let .bool(value) = self { value } else { nil } }
     public var table: TOMLTable? { if case let .table(value) = self { value } else { nil } }
     public var array: [TOMLValue]? { if case let .array(value) = self { value } else { nil } }

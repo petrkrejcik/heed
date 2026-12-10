@@ -76,6 +76,8 @@ final class AppModel {
     private(set) var pullDetails: [String: PullDetail] = [:]
     /// The vault's tag colours, for the tags on the sidebar rows.
     private(set) var tagColors = TagColors.none
+    /// What each task's agents used, by task id (the inspector's cost line).
+    private(set) var usage: [String: TaskUsage] = [:]
     private(set) var list = TaskList([])
     private(set) var settings: WorkSettings
     private(set) var config = HeedConfig.default
@@ -289,6 +291,9 @@ final class AppModel {
     private var keepWarmTimers: [String: Task<Void, Never>] = [:]
     private var pinging: Set<String> = []
     private var wakeObserver: NSObjectProtocol?
+    /// Reads agents' transcripts for their usage; each task's note write waiting to go, at most one at a time.
+    private let transcripts = TranscriptReader()
+    private var usageWrites: [String: Task<Void, Never>] = [:]
 
     init(domain: Domain, settings: WorkSettings = .default, isFixture: Bool) {
         self.settings = settings
@@ -424,6 +429,7 @@ final class AppModel {
             }
         }
         commit(changes)
+        writeUsageWhereStale()
     }
 
     /// One task as pk returned it after a change Heed asked for, with a line in its timeline.
@@ -714,8 +720,10 @@ final class AppModel {
             pk = Self.livePk(python: decoded.pkPython)
             if pkSync != nil { Task { await startPk() } }
         }
+        let pricesChanged = decoded.prices != config.prices
         config = decoded
         settings = decoded.work
+        if pricesChanged { writeUsageWhereStale() }
         if !isFixture {
             TerminalSurfaces.shared.persist = ZmxHealth.decide(decoded.work.persist, health: zmxHealth)
         }
@@ -840,6 +848,7 @@ final class AppModel {
                 syncPull(of: task)
                 agentTurnEnded(in: task.id)
             }
+            if state == .done || state == .limited || state == .exited { countUsage(of: pane, in: task.id) }
         case let .prAdd(url):
             // Sent by the agent's hooks when it opened a PR (or by `heed pr add`). A task has one PR; pk writes it.
             guard task.pr == nil, let pull = PullRef(url: url) else { return }
@@ -951,6 +960,7 @@ final class AppModel {
         github = domain.github
         pullDetails = domain.pullDetails
         tagColors = domain.tagColors
+        usage = domain.usage
         cursor = min(cursor, max(list.ordered.count - 1, 0))
     }
 
@@ -973,6 +983,7 @@ final class AppModel {
         if after.tasks != before.tasks { tasks = after.tasks }
         if after.layouts != before.layouts { layouts = after.layouts }
         if after.agents != before.agents { agents = after.agents }
+        if after.usage != before.usage { usage = after.usage }
         if let store { Task { await store.apply(changes) } }
         if kibanaProbed { kibanaStarted(KibanaPage.started(by: changes, in: before.tasks)) }
     }
@@ -982,7 +993,7 @@ final class AppModel {
     var currentDomain: Domain {
         Domain(
             tasks: tasks, layouts: layouts, agents: agents, github: github, pullDetails: pullDetails,
-            collapsed: collapsed, tagColors: tagColors
+            collapsed: collapsed, tagColors: tagColors, usage: usage
         )
     }
 
@@ -2683,7 +2694,9 @@ final class AppModel {
             let outcome: Result<ClaudePing.Result, ClaudePing.Failure>
             if fake {
                 try? await Task.sleep(for: .seconds(2))
-                outcome = .success(ClaudePing.Result(read: 77394, written: 3238, cost: 0.04, seconds: 2))
+                outcome = .success(ClaudePing.Result(
+                    read: 77394, written: 3238, cost: 0.04, seconds: 2, model: "claude-opus-5-5"
+                ))
             } else {
                 outcome = await Task.detached(priority: .utility) {
                     do {
@@ -2706,6 +2719,7 @@ final class AppModel {
         guard var agent = agents[pane], agent.keepWarm != nil else { return }
         switch outcome {
         case let .success(reply) where KeepWarm.isHit(read: reply.read, written: reply.written):
+            countPing(reply, pane: pane)
             agent.cacheWarmedAt = started
             agent.keepWarm?.lastPing = KeepWarm.Ping(
                 at: started, read: reply.read, written: reply.written, cost: reply.cost
@@ -2713,10 +2727,81 @@ final class AppModel {
             commit(.agentChanged(pane: pane, agent))
             planKeepWarm(pane)
         case let .success(reply):
+            countPing(reply, pane: pane)
             stopKeepWarm(pane, .miss(read: reply.read, written: reply.written))
         case let .failure(failure):
             stopKeepWarm(pane, .failed(failure.description))
         }
+    }
+
+    // MARK: Usage
+
+    /// A turn of the agent in `pane` ended: its session's transcript (and its subagents') is read again, off the main
+    /// actor, and the task's note gets the new figures within a minute.
+    private func countUsage(of pane: String, in taskID: String) {
+        guard !isFixture, let session = agents[pane]?.claudeSessionID,
+              let directory = layouts[taskID]?.pane(pane)?.directory
+        else { return }
+        let reader = transcripts
+        Task {
+            guard let tokens = await reader.session(session, directory: directory), let task = task(taskID) else {
+                return
+            }
+            let counted = UsageSync.updating(usage[taskID], of: task, session: session, to: tokens)
+            guard counted != usage[taskID] else { return }
+            commit(.usageChanged(task: taskID, counted))
+            scheduleUsageWrite(taskID, after: .seconds(60))
+        }
+    }
+
+    /// A keep-warm ping costs too, and never reaches the transcript: its reply's usage is added to the task.
+    private func countPing(_ reply: ClaudePing.Result, pane: String) {
+        guard let id = layouts.first(where: { $0.value.contains(pane: pane) })?.key, let task = task(id) else { return }
+        var counted = usage[id] ?? .starting(from: task.noteUsage)
+        counted.pings.add(reply.tokens, model: reply.model)
+        commit(.usageChanged(task: id, counted))
+        scheduleUsageWrite(id, after: .seconds(60))
+    }
+
+    /// Notes that do not say what Heed counted (after pk read them, or the prices changed) get it written.
+    private func writeUsageWhereStale() {
+        for stale in UsageSync.toWrite(tasks, usage: usage, prices: config.prices) {
+            scheduleUsageWrite(stale.task, after: .seconds(5))
+        }
+    }
+
+    /// At most one write waiting per task, so a burst of turns writes once; it takes the figures as they are then.
+    private func scheduleUsageWrite(_ taskID: String, after delay: Duration) {
+        guard !isFixture, usageWrites[taskID] == nil else { return }
+        usageWrites[taskID] = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            await self?.writeUsage(taskID)
+        }
+    }
+
+    private func writeUsage(_ taskID: String) async {
+        defer { usageWrites[taskID] = nil }
+        guard let task = task(taskID),
+              let stale = UsageSync.toWrite([task], usage: usage, prices: config.prices).first
+        else { return }
+        do {
+            _ = try await upsert(pk.setUsage(taskID, stale.usage))
+        } catch {
+            flash = "could not write what \(task.title) cost: \(error)"
+        }
+    }
+
+    /// The inspector's figures for a task: Heed's count, else what its note says.
+    func cost(of task: WorkTask) -> (usage: NoteUsage, unpriced: [String], breakdown: [String])? {
+        if let counted = usage[task.id], !counted.tokens.isEmpty {
+            let note = counted.note(prices: config.prices)
+            var breakdown = UsageText.breakdown(counted.tokens, prices: config.prices)
+            if let base = counted.base {
+                breakdown.append("before Heed counted: \(UsageText.line(base))")
+            }
+            return (note.usage, note.unpriced, breakdown)
+        }
+        return task.noteUsage.map { ($0, [], ["from the note; Heed has not counted a turn of it yet"]) }
     }
 
     // MARK: Diff tab

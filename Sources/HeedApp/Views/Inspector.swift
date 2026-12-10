@@ -26,6 +26,10 @@ struct Inspector: View {
                         }
                         if let epic = task.epic { field("epic", epic) }
                         if let note = task.notePath { field("note", (note as NSString).lastPathComponent) }
+                        if let cost = model.cost(of: task) {
+                            field("cost", UsageText.line(cost.usage, unpriced: cost.unpriced))
+                                .help(costHelp(cost.unpriced, cost.breakdown))
+                        }
                     }
                 }
                 section {
@@ -88,6 +92,15 @@ struct Inspector: View {
             Text(value).foregroundStyle(tint).lineLimit(1).truncationMode(.middle)
         }
         .font(Theme.mono(11.5))
+    }
+
+    /// What the agents cost, as the API would charge: tokens sent (cache included) and written, then each model.
+    private func costHelp(_ unpriced: [String], _ breakdown: [String]) -> String {
+        var lines = ["What the task's agents cost at API prices, subagents and keep-warm pings included."]
+        if !unpriced.isEmpty {
+            lines.append("No price for \(unpriced.joined(separator: ", ")) ([prices] in config.toml).")
+        }
+        return (lines + breakdown).joined(separator: "\n")
     }
 
     /// No PR and no issue yet: what comes next. A branch offers the compare page that opens a PR.

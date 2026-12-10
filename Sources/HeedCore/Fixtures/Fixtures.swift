@@ -193,7 +193,26 @@ public enum Fixtures {
             },
             tagColors: TagColors(assigned: [
                 "chat-input": 0, "bug-bash": 2, "eui-101": 3, "reviews": 4, "chat-attachments": 5, "streaming": 6,
-            ])
+            ]),
+            // The upload fix's two agents, one with Sonnet subagents (the figures of a real day's session).
+            usage: ["t2": TaskUsage(sessions: [
+                "7f3a9c1e-52b4-4e0d-9a61-0c8d3e1f2b77": TokenUsage(models: [
+                    "claude-opus-5-5": TokenCounts(
+                        input: 394, output: 139_707, cacheRead: 37_415_942, cacheWrite1h: 358_607
+                    ),
+                    "claude-sonnet-5-5": TokenCounts(
+                        input: 532, output: 137_263, cacheRead: 20_072_753, cacheWrite1h: 1_198_266
+                    ),
+                ]),
+                "2c81d6aa-9e17-4b3f-8d05-6a4e7b9c0d12": TokenUsage(models: [
+                    "claude-opus-5-5": TokenCounts(
+                        input: 120,
+                        output: 18400,
+                        cacheRead: 2_310_000,
+                        cacheWrite1h: 96000
+                    ),
+                ]),
+            ])]
         )
     }()
 

@@ -60,6 +60,13 @@ exclude = ["node_modules"]
 # The python of pk's virtualenv. Tasks are pk's notes: Heed reads and changes them through `python -m pk.bridge`.
 python = "~/www/pk/.venv/bin/python"
 
+[prices]
+# What a task's agents cost (its note's cost_usd, the inspector) is priced as the API would charge. Heed knows
+# Anthropic's prices of 2026-12-10; a model here replaces or adds one, by the start of its id (the longest
+# matching one wins; fast mode is "<model>-fast"): $ per million tokens of
+# [input, output, 5-minute cache write, 1-hour cache write, cache read].
+# "claude-opus-5-5" = [4, 20, 5, 8, 0.2]
+
 # The agent: claude, overridden field by field. Fields: command, prompt (argument | stdin | paste | file), plan,
 # resume ("{id}" is the agent's session id), and [agents.claude.profiles] of name = command line. Other agents run
 # in a plain terminal tab, without status.

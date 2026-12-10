@@ -4,18 +4,25 @@ import Foundation
 /// into the tab. `--no-session-persistence` leaves the session file as it was; `--model` is the session's own, since
 /// another model has its own cache and would miss. Run without Heed's hook settings or env, its hooks report nowhere.
 public enum ClaudePing {
-    /// What a ping read from and wrote to the cache, what it cost, and how long it took.
+    /// What a ping read from and wrote to the cache, what it cost, and how long it took; its tokens by price, for the
+    /// task's usage.
     public struct Result: Equatable, Sendable {
         public var read: Int
         public var written: Int
         public var cost: Double
         public var seconds: Double
+        public var model: String
+        public var tokens: TokenCounts
 
-        public init(read: Int, written: Int, cost: Double, seconds: Double) {
+        public init(
+            read: Int, written: Int, cost: Double, seconds: Double, model: String = "", tokens: TokenCounts? = nil
+        ) {
             self.read = read
             self.written = written
             self.cost = cost
             self.seconds = seconds
+            self.model = model
+            self.tokens = tokens ?? TokenCounts(cacheRead: read, cacheWrite5m: written)
         }
     }
 
@@ -62,7 +69,7 @@ public enum ClaudePing {
             let line = output.stderr.split(whereSeparator: \.isNewline).first.map(String.init)
             throw Failure(description: line ?? "claude exited with \(output.status)")
         }
-        return try result(fromJSON: Data(output.stdout.utf8))
+        return try result(fromJSON: Data(output.stdout.utf8), model: model)
     }
 
     /// The model of the session's last reply: the last `assistant` line of its session file with a real model.
@@ -83,13 +90,22 @@ public enum ClaudePing {
     }
 
     /// The reply of `--output-format json`.
-    public static func result(fromJSON data: Data) throws -> Result {
+    public static func result(fromJSON data: Data, model: String = "") throws -> Result {
         struct Reply: Decodable {
             struct Usage: Decodable {
+                struct Creation: Decodable {
+                    let oneHour: Int?
+                    enum CodingKeys: String, CodingKey { case oneHour = "ephemeral_1h_input_tokens" }
+                }
+
                 let read: Int?
                 let written: Int?
+                let input: Int?
+                let output: Int?
+                let creation: Creation?
                 enum CodingKeys: String, CodingKey {
                     case read = "cache_read_input_tokens", written = "cache_creation_input_tokens"
+                    case input = "input_tokens", output = "output_tokens", creation = "cache_creation"
                 }
             }
 
@@ -106,9 +122,16 @@ public enum ClaudePing {
             throw Failure(description: "Claude's reply was not its JSON")
         }
         if reply.isError == true { throw Failure(description: reply.result ?? "Claude answered with an error") }
+        let usage = reply.usage
+        let written = usage?.written ?? 0
+        let oneHour = min(usage?.creation?.oneHour ?? 0, written)
         return Result(
-            read: reply.usage?.read ?? 0, written: reply.usage?.written ?? 0, cost: reply.cost ?? 0,
-            seconds: (reply.milliseconds ?? 0) / 1000
+            read: usage?.read ?? 0, written: written, cost: reply.cost ?? 0,
+            seconds: (reply.milliseconds ?? 0) / 1000, model: model,
+            tokens: TokenCounts(
+                input: usage?.input ?? 0, output: usage?.output ?? 0, cacheRead: usage?.read ?? 0,
+                cacheWrite5m: written - oneHour, cacheWrite1h: oneHour
+            )
         )
     }
 }
