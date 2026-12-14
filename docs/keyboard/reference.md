@@ -24,6 +24,7 @@ This page is generated from the code (`mise run shots`).
 | `group.prev` | `{` | first row of this group, or of the one before |
 | `section.toggle` `[pinned|scratch|todo|in progress|blocked|review|done|dropped]` | `za` | collapse / expand a sidebar section: the cursor's, or one by name |
 | `task.filter` | `/` | filter the current view (typed in the status bar) |
+| `task.tags` `[tag...|clear]` | `t` (tasks) | filter tasks by Obsidian tags (all selected must match; no args opens picker, clear resets) |
 | `filter.clear` |  | clear the current view's filter |
 | `task.next` | `<D-}>`, `<D-}>` (INSERT) | next task in the sidebar, also while you type (you keep typing in its terminal) |
 | `task.prev` | `<D-{>`, `<D-{>` (INSERT) | previous task in the sidebar, also while you type |

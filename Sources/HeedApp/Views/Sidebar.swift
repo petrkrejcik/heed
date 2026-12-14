@@ -8,9 +8,14 @@ struct Sidebar: View {
     var body: some View {
         let list = model.list
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 6) {
                 SectionHeader(title: "Tasks")
                 Spacer()
+                if model.hasTaskTags {
+                    TagFilterButton(count: model.tagFilter.count, key: model.keyText(for: "task.tags")) {
+                        model.openTagPicker()
+                    }
+                }
                 CollapseButton(systemImage: "sidebar.left", key: "zs") { model.toggleSidebar() }
                 FilterPill(view: .tasks)
             }
@@ -18,6 +23,16 @@ struct Sidebar: View {
             .padding(.vertical, 14)
             .contentShape(Rectangle())
             .rightClickMenu { model.rightClickSidebar() } _: { model.sidebarMenu() }
+
+            if !model.tagFilter.isEmpty {
+                ActiveTagFilterBar(
+                    tags: model.tagFilter.tags,
+                    colors: model.tagColors,
+                    remove: { model.removeTag($0) },
+                    add: { model.openTagPicker() },
+                    clear: { model.clearTagFilter() }
+                )
+            }
 
             ScrollViewReader { proxy in
                 ListScroll {
@@ -54,14 +69,22 @@ struct Sidebar: View {
 
             if list.all.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("No tasks yet.").foregroundStyle(Theme.fg2)
-                    HStack(spacing: 6) {
-                        KeyCap(text: model.keyCap(for: "scratch.new") ?? "⌘N")
-                        Text("new chat").foregroundStyle(Theme.fg3)
-                    }
-                    HStack(spacing: 6) {
-                        KeyCap(text: model.keyCap(for: "task.new") ?? ":task.new")
-                        Text("new task").foregroundStyle(Theme.fg3)
+                    if !model.tasks.isEmpty {
+                        Text("No matching tasks.").foregroundStyle(Theme.fg2)
+                        Button("Clear filters") { model.clearAllTaskFilters() }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Theme.ask)
+                            .pointerStyle(.link)
+                    } else {
+                        Text("No tasks yet.").foregroundStyle(Theme.fg2)
+                        HStack(spacing: 6) {
+                            KeyCap(text: model.keyCap(for: "scratch.new") ?? "⌘N")
+                            Text("new chat").foregroundStyle(Theme.fg3)
+                        }
+                        HStack(spacing: 6) {
+                            KeyCap(text: model.keyCap(for: "task.new") ?? ":task.new")
+                            Text("new task").foregroundStyle(Theme.fg3)
+                        }
                     }
                 }
                 .font(Theme.ui(12.5))
@@ -154,10 +177,22 @@ struct TaskRow: View {
     @ViewBuilder private var tags: some View {
         if let turn = rollup.cacheTurn, let cache = PromptCache.countdown(from: turn, now: Clock.now) {
             TimelineView(.periodic(from: cache.turnEndedAt, by: 60)) { _ in
-                TaskTagsLine(tags: tagList(now: Clock.now), colors: model.tagColors, open: open)
+                TaskTagsLine(
+                    tags: tagList(now: Clock.now),
+                    colors: model.tagColors,
+                    activeTags: model.tagFilter,
+                    open: open,
+                    toggleTag: { model.clickTaskTag($0) }
+                )
             }
         } else {
-            TaskTagsLine(tags: tagList(now: Clock.now), colors: model.tagColors, open: open)
+            TaskTagsLine(
+                tags: tagList(now: Clock.now),
+                colors: model.tagColors,
+                activeTags: model.tagFilter,
+                open: open,
+                toggleTag: { model.clickTaskTag($0) }
+            )
         }
     }
 
@@ -179,7 +214,9 @@ struct TaskRow: View {
 struct TaskTagsLine: View {
     let tags: [TaskTag]
     var colors = TagColors.none
+    var activeTags = TagFilter()
     var open: (TaskTag) -> Void = { _ in }
+    var toggleTag: (String) -> Void = { _ in }
 
     var body: some View {
         if !tags.isEmpty {
@@ -196,9 +233,12 @@ struct TaskTagsLine: View {
                     TagButton { open(.note(path: note.path, tags: note.tags)) } label: { NoteMark() }
                         .frame(width: 14, height: 16)
                     if !note.tags.isEmpty {
-                        TagButton { open(.note(path: note.path, tags: note.tags)) } label: {
-                            NoteTagsMark(tags: note.tags, colors: colors)
-                        }
+                        NoteTagsMark(
+                            tags: note.tags,
+                            colors: colors,
+                            activeTags: activeTags,
+                            toggle: toggleTag
+                        )
                         .layoutPriority(-1)
                     }
                 }
@@ -369,31 +409,43 @@ struct PullGlyph: View {
     }
 }
 
-/// The task's note as its tags, each a pill in the colour the Kanban gives it, one under another; a click opens the
-/// note as a note tab. When the row is short of room the pills give way first, cut at the end.
+/// The task's Obsidian tags, each a pill in the colour the Kanban gives it, one under another; clicking a tag toggles
+/// it in the sidebar's tag filter. When the row is short of room the pills give way first, cut at the end.
 struct NoteTagsMark: View {
     let tags: [String]
     let colors: TagColors
+    var activeTags = TagFilter()
+    var toggle: (String) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             ForEach(tags, id: \.self) { tag in
                 let hue = colors.hue(of: tag)
-                Text(verbatim: tag)
-                    .font(Theme.ui(10.5))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .foregroundStyle(Theme.tagText(hue: hue))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1.5)
-                    .background(Capsule().fill(Theme.tagBackground(hue: hue)))
+                let active = activeTags.contains(tag)
+                TagButton { toggle(tag) } label: {
+                    Text(verbatim: tag)
+                        .font(Theme.ui(10.5, weight: active ? .semibold : .regular))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .foregroundStyle(Theme.tagText(hue: hue))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(Theme.tagBackground(hue: hue)))
+                        .overlay {
+                            if active {
+                                Capsule().strokeBorder(Theme.tagText(hue: hue).opacity(0.65), lineWidth: 1)
+                            }
+                        }
+                }
+                .help(active
+                    ? "Filtering by #\(tag). Click to remove from filter."
+                    : "Filter by #\(tag). Click to show only tasks with this tag.")
             }
         }
-        .help("The task's note (\(tags.joined(separator: ", "))). Click to open it.")
     }
 }
 
-/// The task's note when it has no tags: a click opens it as a note tab.
+/// The task's note icon: a click opens it as a note tab.
 struct NoteMark: View {
     var body: some View {
         Image(systemName: "doc.text")
@@ -570,5 +622,146 @@ struct CollapseButton: View {
         }
         .buttonStyle(.plain)
         .help("collapse / expand (\(key))")
+    }
+}
+
+/// Opens the Obsidian tag filter picker; lights up with the active count when filtering by tag.
+private struct TagFilterButton: View {
+    let count: Int
+    let key: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                Image(systemName: count > 0 ? "tag.fill" : "tag")
+                    .font(.system(size: 10.5))
+                if count > 0 {
+                    Text("\(count)").font(Theme.mono(10.5, weight: .semibold))
+                }
+            }
+            .foregroundStyle(count > 0 ? Theme.ask : Theme.fg3)
+            .padding(.horizontal, count > 0 ? 6 : 0)
+            .frame(minWidth: 22, minHeight: 18)
+            .background {
+                if count > 0 { Capsule().fill(Theme.ask.opacity(0.14)) }
+            }
+            .overlay {
+                if count > 0 { Capsule().strokeBorder(Theme.ask.opacity(0.45)) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .help(count > 0
+            ? "Filtering by \(count) tag\(count == 1 ? "" : "s") (all must match). Click to change (\(key))."
+            : "Filter by tags (\(key))")
+    }
+}
+
+/// Active Obsidian tag filters pinned under the Tasks header: click any pill to remove it, `+` to add another,
+/// or `Clear` to reset.
+private struct ActiveTagFilterBar: View {
+    let tags: [String]
+    let colors: TagColors
+    let remove: (String) -> Void
+    let add: () -> Void
+    let clear: () -> Void
+
+    var body: some View {
+        TagFlowLayout(spacing: 5, lineSpacing: 5) {
+            ForEach(tags, id: \.self) { tag in
+                let hue = colors.hue(of: tag)
+                Button { remove(tag) } label: {
+                    HStack(spacing: 4) {
+                        Text(verbatim: tag)
+                            .font(Theme.ui(10.5, weight: .medium))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8, weight: .bold))
+                            .opacity(0.75)
+                    }
+                    .foregroundStyle(Theme.tagText(hue: hue))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Theme.tagBackground(hue: hue)))
+                    .overlay(Capsule().strokeBorder(Theme.tagText(hue: hue).opacity(0.45), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .pointerStyle(.link)
+                .help("Remove #\(tag) from filter")
+            }
+            Button(action: add) {
+                Image(systemName: "plus")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Theme.fg2)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Theme.bg3))
+                    .overlay(Capsule().strokeBorder(Theme.line))
+            }
+            .buttonStyle(.plain)
+            .pointerStyle(.link)
+            .help("Add another tag to filter (all selected must match)")
+            if tags.count > 1 {
+                Button("Clear", action: clear)
+                    .font(Theme.ui(10.5))
+                    .foregroundStyle(Theme.fg3)
+                    .buttonStyle(.plain)
+                    .pointerStyle(.link)
+                    .padding(.horizontal, 3)
+                    .padding(.vertical, 2)
+                    .help("Clear all tag filters")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 10)
+        .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
+    }
+}
+
+/// Wrapping horizontal flow for active tag filter pills inside the sidebar width.
+private struct TagFlowLayout: Layout {
+    var spacing: CGFloat = 5
+    var lineSpacing: CGFloat = 5
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var lineHeight: CGFloat = 0
+        var usedWidth: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.init(width: maxWidth, height: nil))
+            if x > 0, x + size.width > maxWidth {
+                x = 0
+                y += lineHeight + lineSpacing
+                lineHeight = 0
+            }
+            usedWidth = max(usedWidth, x + size.width)
+            x += size.width + spacing
+            lineHeight = max(lineHeight, size.height)
+        }
+        return CGSize(width: min(usedWidth, maxWidth), height: y + lineHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let maxWidth = bounds.width
+        var x = bounds.minX
+        var y = bounds.minY
+        var lineHeight: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.init(width: maxWidth, height: nil))
+            if x > bounds.minX, x + size.width > bounds.maxX {
+                x = bounds.minX
+                y += lineHeight + lineSpacing
+                lineHeight = 0
+            }
+            view.place(at: CGPoint(x: x, y: y), proposal: .init(width: min(size.width, maxWidth), height: size.height))
+            x += size.width + spacing
+            lineHeight = max(lineHeight, size.height)
+        }
     }
 }

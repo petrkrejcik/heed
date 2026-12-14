@@ -50,7 +50,28 @@ struct ContextMenuTests {
 
     @Test func sidebarMenuOffersNewScratchAndNewTask() {
         let titles = items(ContextMenus.sidebar()).map(\.title)
-        #expect(titles == ["New scratch chat", "New task…"])
+        #expect(titles == ["New scratch chat", "New task…", "Filter by tags…"])
+
+        let active = TagFilter(["chat-input"])
+        let activeTitles = items(ContextMenus.sidebar(activeTags: active)).map(\.title)
+        #expect(activeTitles == ["New scratch chat", "New task…", "Filter by tags…", "Clear tag filter"])
+    }
+
+    @Test func taskMenuOffersTagFilterEntries() {
+        let single = WorkTask(title: "Single", tags: ["chat-attachments"])
+        let singleMenu = ContextMenus.task(single, activeTags: TagFilter(["chat-attachments"]))
+        let filterItem = items(singleMenu).first { $0.title == "Filter by #chat-attachments" }
+        #expect(filterItem?.command == CommandInvocation(name: "task.tags", arguments: ["chat-attachments"]))
+        #expect(filterItem?.checked == true)
+
+        let multi = WorkTask(title: "Multi", tags: ["chat-input", "bug-bash"])
+        let multiMenu = ContextMenus.task(multi, activeTags: TagFilter(["bug-bash"]))
+        let submenu: [MenuEntry] = multiMenu.lazy.compactMap {
+            if case let .submenu("Filter by tag", entries) = $0 { entries } else { nil }
+        }.first ?? []
+        let subItems = items(submenu)
+        #expect(subItems.map(\.title) == ["#chat-input", "#bug-bash"])
+        #expect(subItems.map(\.checked) == [false, true])
     }
 
     @Test func statusListsEveryStatusInSidebarOrder() {
