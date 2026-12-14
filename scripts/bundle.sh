@@ -27,7 +27,7 @@ cp -R "$root/Resources/diff" "$app/Contents/Resources/"
 # The Note tab's page (markdown-it + highlight.js, built by scripts/note-web.sh and committed).
 rm -rf "$app/Contents/Resources/note"
 cp -R "$root/Resources/note" "$app/Contents/Resources/"
-"$root/scripts/sign.sh" "$app"
+"$root/scripts/sign-local.sh" "$app"
 # The helper must be the small CLI, never the app: hooks run it on every agent event.
 if ! "$app/Contents/Helpers/heed" --help 2>/dev/null | grep -q '^usage: heed'; then
   echo "bundle: Contents/Helpers/heed is not the heed CLI" >&2

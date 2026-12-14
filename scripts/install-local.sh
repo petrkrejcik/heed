@@ -41,7 +41,7 @@ plist="$dest/Contents/Info.plist"
 plutil -replace CFBundleName -string "$name" "$plist"
 plutil -replace CFBundleDisplayName -string "$name" "$plist"
 # Editing the Info.plist invalidated the signature from bundle.sh; re-sign the installed bundle.
-"$root/scripts/sign.sh" "$dest"
+"$root/scripts/sign-local.sh" "$dest"
 
 # Make Spotlight pick it up now rather than whenever it next scans.
 mdimport "$dest" 2>/dev/null || true
