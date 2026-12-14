@@ -4,7 +4,7 @@ import Testing
 
 @Suite struct DiffContentsTests {
     @Test func scopesReadTheirOwnGitArguments() {
-        #expect(DiffScope.default == .uncommitted)
+        #expect(DiffScope.default == .all)
         #expect(DiffScope.uncommitted.gitArguments(mergeBase: "abc") == ["diff", "--no-color", "-M", "HEAD"])
         #expect(DiffScope.all.gitArguments(mergeBase: "abc") == ["diff", "--no-color", "-M", "abc"])
         #expect(DiffScope.committed.gitArguments(mergeBase: "abc") == ["diff", "--no-color", "-M", "abc..HEAD"])
@@ -19,12 +19,12 @@ import Testing
         ])
     }
 
-    @Test func scopesCycleFromUncommitted() {
-        #expect(DiffScope.cycle == [.uncommitted, .all, .committed, .staged, .unstaged])
-        #expect(DiffScope.uncommitted.cycled(by: 1) == .all)
-        #expect(DiffScope.uncommitted.cycled(by: -1) == .unstaged)
-        #expect(DiffScope.unstaged.cycled(by: 1) == .uncommitted)
-        #expect(DiffScope.commit("f00").cycled(by: 1) == .all)
+    @Test func scopesCycleFromAll() {
+        #expect(DiffScope.cycle == [.all, .uncommitted, .committed, .staged, .unstaged])
+        #expect(DiffScope.all.cycled(by: 1) == .uncommitted)
+        #expect(DiffScope.all.cycled(by: -1) == .unstaged)
+        #expect(DiffScope.unstaged.cycled(by: 1) == .all)
+        #expect(DiffScope.commit("f00").cycled(by: 1) == .uncommitted)
         #expect(DiffScope.uncommitted.includesUntracked && DiffScope.all.includesUntracked)
         #expect(DiffScope.unstaged.includesUntracked)
         #expect(!DiffScope.staged.includesUntracked && !DiffScope.committed.includesUntracked)

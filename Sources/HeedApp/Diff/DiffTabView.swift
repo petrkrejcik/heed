@@ -121,7 +121,6 @@ private struct DiffToolbar: View {
             )
             keys("diff.base")
         }
-        .frame(maxWidth: 220, alignment: .leading)
         .layoutPriority(-1)
     }
 

@@ -49,8 +49,8 @@ public enum DiffScope: Hashable, Sendable {
     case commit(String)
 
     /// What a Diff tab opens on.
-    public static let `default`: DiffScope = .uncommitted
-    public static let cycle: [DiffScope] = [.uncommitted, .all, .committed, .staged, .unstaged]
+    public static let `default`: DiffScope = .all
+    public static let cycle: [DiffScope] = [.all, .uncommitted, .committed, .staged, .unstaged]
 
     public var title: String {
         switch self {

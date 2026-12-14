@@ -66,7 +66,7 @@ struct DiffTreeTests {
 }
 
 struct DiffReviewTests {
-    private func snapshot(_ paths: [String], scope: DiffScope = .uncommitted) -> DiffSnapshot {
+    private func snapshot(_ paths: [String], scope: DiffScope = .all) -> DiffSnapshot {
         DiffSnapshot(
             scope: scope, files: paths.map { file($0) },
             commits: [CommitSummary(sha: "bbb", subject: "two"), CommitSummary(sha: "aaa", subject: "one")],
@@ -74,9 +74,9 @@ struct DiffReviewTests {
         )
     }
 
-    @Test func aNewTabShowsUncommittedOnItsFirstFile() {
+    @Test func aNewTabShowsAllOnItsFirstFile() {
         var review = DiffReview()
-        #expect(review.scope == .uncommitted)
+        #expect(review.scope == .all)
         review.apply(snapshot(["b.ts", "src/a.ts"]))
         #expect(review.selected == "src/a.ts")
         #expect(review.location?.path == "src/a.ts")
@@ -119,7 +119,7 @@ struct DiffReviewTests {
         review.apply(snapshot(["a.ts"]))
         #expect(review.cycleCommit() && review.scope == .commit("bbb"))
         #expect(review.cycleCommit() && review.scope == .commit("aaa"))
-        #expect(review.cycleCommit() && review.scope == .uncommitted)
+        #expect(review.cycleCommit() && review.scope == .all)
         #expect(review.loadedAt == nil)
         review.apply(DiffSnapshot(scope: .staged, files: [], commits: [], mergeBase: "m"))
         let cycled = review.cycleCommit()
