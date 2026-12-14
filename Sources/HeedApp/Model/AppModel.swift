@@ -1460,8 +1460,11 @@ final class AppModel {
     }
 
     private func completeCommandLine() {
+        let query = commandText.trimmingCharacters(in: .whitespaces).lowercased()
         let matches = Commands.complete(commandText)
-        if matches.count == 1 { commandText = matches[0].name + (matches[0].arguments == nil ? "" : " ") }
+        let prefixed = matches.filter { $0.name.lowercased().hasPrefix(query) }
+        let chosen = prefixed.count == 1 ? prefixed[0] : (matches.count == 1 ? matches[0] : nil)
+        if let chosen { commandText = chosen.name + (chosen.arguments == nil ? "" : " ") }
     }
 
     var commandCompletions: [CommandSpec] {

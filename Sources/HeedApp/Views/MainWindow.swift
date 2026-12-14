@@ -408,10 +408,16 @@ struct CommandLineView: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(model.commandCompletions, id: \.name) { spec in
                 HStack {
-                    Text(spec.name).font(Theme.mono(12))
-                    if let args = spec.arguments { Text(args).font(Theme.mono(12)).foregroundStyle(Theme.fg3) }
-                    Spacer()
-                    Text(spec.summary).font(Theme.ui(11.5)).foregroundStyle(Theme.fg3)
+                    Text(spec.name).font(Theme.mono(12)).fixedSize()
+                    if let args = spec.arguments {
+                        Text(args).font(Theme.mono(12)).foregroundStyle(Theme.fg3).lineLimit(1)
+                    }
+                    Spacer(minLength: 12)
+                    Text(spec.summary)
+                        .font(Theme.ui(11.5))
+                        .foregroundStyle(Theme.fg3)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 4)

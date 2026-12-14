@@ -238,8 +238,45 @@ public enum Commands {
 
     public static func spec(_ name: String) -> CommandSpec? { byName[name] }
 
-    /// Names that start with `prefix`, for `:` completion.
+    /// Matches canonical commands and `:` aliases (`CommandAliases.all`) against `query`, ranked:
+    /// exact name, name prefix, name substring, summary substring — deduplicated per underlying action so typing
+    /// `:rev` shows `review <number>` once (and Tab completes it cleanly).
     public static func complete(_ prefix: String) -> [CommandSpec] {
-        all.filter { $0.name.hasPrefix(prefix) }
+        let query = prefix.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !query.isEmpty else { return all }
+
+        var candidates: [(spec: CommandSpec, actionKey: String)] = []
+        candidates.reserveCapacity(CommandAliases.all.count + all.count)
+        for alias in CommandAliases.all {
+            if let target = byName[alias.target] {
+                candidates.append((alias.spec(for: target), alias.actionKey))
+            }
+        }
+        for spec in all {
+            candidates.append((spec, "\(spec.name)|"))
+        }
+
+        var tiers: [[(spec: CommandSpec, actionKey: String)]] = [[], [], [], []]
+        for candidate in candidates {
+            let name = candidate.spec.name.lowercased()
+            if name == query {
+                tiers[0].append(candidate)
+            } else if name.hasPrefix(query) {
+                tiers[1].append(candidate)
+            } else if name.contains(query) {
+                tiers[2].append(candidate)
+            } else if candidate.spec.summary.lowercased().contains(query) {
+                tiers[3].append(candidate)
+            }
+        }
+
+        var seen: Set<String> = []
+        var result: [CommandSpec] = []
+        for tier in tiers {
+            for candidate in tier where seen.insert(candidate.actionKey).inserted {
+                result.append(candidate.spec)
+            }
+        }
+        return result
     }
 }
