@@ -10,7 +10,8 @@ public enum DefaultKeys {
         ("<D-}>", "task.next"), ("<D-{>", "task.prev"),
         ("<C-d>", "row.halfpage.down"), ("<C-u>", "row.halfpage.up"), ("}", "group.next"), ("{", "group.prev"),
         ("h", "pane.left"), ("l", "pane.right"),
-        ("o", "task.new"), ("ga", "task.attention"), ("m", "task.pin"), ("''", "task.back"),
+        ("o", "scratch.new"), ("O", "task.new"), ("<D-n>", "scratch.new"),
+        ("ga", "task.attention"), ("m", "task.pin"), ("''", "task.back"),
         ("dd", "task.status done"), ("db", "task.status blocked"), ("di", "task.status in-progress"),
         ("dr", "task.status review"), ("W", "task.worktree"), ("K", "kibana.run"),
         ("'1", "pin.jump 1"), ("'2", "pin.jump 2"), ("'3", "pin.jump 3"), ("'4", "pin.jump 4"), ("'5", "pin.jump 5"),
@@ -42,6 +43,7 @@ public enum DefaultKeys {
         (insertEscape, "mode.normal"), ("<S-Esc>", "mode.normal"), ("<D-/>", "overlay.help"),
         ("<D-t>", "tab.open"), ("<C-Tab>", "tab.next"), ("<C-S-Tab>", "tab.prev"), ("<D-w>", "tab.close"),
         ("<D-d>", "pane.split.right"), ("<D-D>", "pane.split.below"),
+        ("<D-n>", "scratch.new"),
         ("<D-}>", "task.next"), ("<D-{>", "task.prev"),
     ]
 

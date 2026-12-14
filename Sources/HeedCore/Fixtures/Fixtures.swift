@@ -5,7 +5,7 @@ import Foundation
 public enum Fixtures {
     /// `resume` is `tasks` opening on the resume dialog, `firstrun` is `empty` opening on the first-run dialog (the
     /// app handles those names).
-    public static let names = ["tasks", "empty", "resume", "pr-storm", "firstrun"]
+    public static let names = ["tasks", "scratch", "empty", "resume", "pr-storm", "firstrun"]
 
     /// The home folder of the fixtures' world; the app points `Paths.home` here so `~/www/kibana` is the main checkout.
     public static let home = "/Users/you"
@@ -34,6 +34,7 @@ public enum Fixtures {
     public static func named(_ name: String) -> Domain? {
         switch name {
         case "tasks": tasks
+        case "scratch": scratch
         case "empty": .empty
         case "pr-storm": prStorm
         default: nil
@@ -214,6 +215,42 @@ public enum Fixtures {
                 ]),
             ])]
         )
+    }()
+
+    /// Tasks plus two scratch conversations (one with a prompt-derived title and live cache, one fresh), so the
+    /// Scratch section, promotion (`:promote` / `W`) and closing (`dd`) can be tried at once.
+    public static let scratch: Domain = {
+        let now = Clock.now
+        func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
+        let main = "\(home)/www/kibana"
+        var domain = tasks
+        var first = WorkTask(
+            id: "s1", title: "Why does chat input lose focus on Safari paste?", status: .inProgress,
+            kind: WorkTask.scratchKind, lastActivity: ago(3)
+        )
+        first.record("started · claude in ~/www/kibana", at: ago(12))
+        var second = WorkTask(
+            id: "s2", title: NewTask.defaultScratchTitle, status: .inProgress,
+            kind: WorkTask.scratchKind, lastActivity: ago(1)
+        )
+        second.record("started · claude in ~/www/kibana", at: ago(1))
+        domain.tasks.append(contentsOf: [first, second])
+        domain.layouts["s1"] = TaskLayout(tabs: [agentTab("s1", main)])
+        domain.layouts["s2"] = TaskLayout(tabs: [agentTab("s2", main)])
+        domain.agents["s1-agent"] = AgentTab(
+            state: ObservedState(.done), activity: "done · 3m",
+            claudeSessionID: "6b41a2c8-9f0e-4d17-8c33-1e2f3a4b5c6d", lastTurnAt: ago(3)
+        )
+        domain.agents["s2-agent"] = AgentTab(
+            state: ObservedState(.idle), activity: "idle",
+            claudeSessionID: "8c52b3d9-0a1f-4e28-9d44-2f3a4b5c6d7e"
+        )
+        domain.usage["s1"] = TaskUsage(sessions: [
+            "6b41a2c8-9f0e-4d17-8c33-1e2f3a4b5c6d": TokenUsage(models: [
+                "claude-opus-5-5": TokenCounts(input: 210, output: 4200, cacheRead: 820_000, cacheWrite1h: 45000),
+            ]),
+        ])
+        return domain
     }()
 
     /// A PR storm: #299455, with its review comments and failing check, is the PR updated last, while the task that

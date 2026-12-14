@@ -22,7 +22,7 @@ This page is generated from the code (`mise run shots`).
 | `row.halfpage.up` | `<C-u>` | half a page up (ten rows) |
 | `group.next` | `}` | first row of the next group (open sidebar section, repo) |
 | `group.prev` | `{` | first row of this group, or of the one before |
-| `section.toggle` `[pinned|todo|in progress|blocked|review|done|dropped]` | `za` | collapse / expand a sidebar section: the cursor's, or one by name |
+| `section.toggle` `[pinned|scratch|todo|in progress|blocked|review|done|dropped]` | `za` | collapse / expand a sidebar section: the cursor's, or one by name |
 | `task.filter` | `/` | filter the current view (typed in the status bar) |
 | `filter.clear` |  | clear the current view's filter |
 | `task.next` | `<D-}>`, `<D-}>` (INSERT) | next task in the sidebar, also while you type (you keep typing in its terminal) |
@@ -33,7 +33,10 @@ This page is generated from the code (`mise run shots`).
 | `task.open` `<words>` |  | go to the task matching these words; a To Do one becomes In Progress |
 | `pin.jump` `<1-9>` | `'1`, `'2`, `'3`, `'4`, `'5`, `'6`, `'7`, `'8`, `'9` | jump to pinned task |
 | `cache.keepWarm` `[on|off]` |  | keep cache warm: ping the task's agent before its prompt cache expires, until [keepwarm] until (toggle) |
-| `task.new` `[title]` | `o` | new task: only a title |
+| `scratch.new` `[directory]` | `o`, `<D-n>`, `<D-n>` (INSERT) | new scratch conversation: no title, no note |
+| `task.promote` `[title]` |  | promote scratch conversation into a task note in place |
+| `scratch.close` |  | close scratch conversation (no note left behind) |
+| `task.new` `[title]` | `O` | new task: only a title |
 | `task.status` `<done|blocked|in progress|review|todo|dropped>` | `dd`, `db`, `di`, `dr` | set the task's status in its note (done and dropped close its terminals) |
 | `task.worktree` | `W` | add a worktree: the agent updates the note, then the worktree, bootstrap and a new agent (again: stop waiting) |
 | `task.review` `<number>` |  | review a PR: task, worktree, bootstrap, Kibana, agent; again: next round |

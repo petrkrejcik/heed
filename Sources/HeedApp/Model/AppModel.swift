@@ -849,6 +849,9 @@ final class AppModel {
                 agentTurnEnded(in: task.id)
             }
             if state == .done || state == .limited || state == .exited { countUsage(of: pane, in: task.id) }
+            if task.isScratch, (state == .working && reason == "prompt") || state == .done || state == .idle {
+                refreshScratchTitle(of: pane, in: task.id, retry: state == .working)
+            }
         case let .prAdd(url):
             // Sent by the agent's hooks when it opened a PR (or by `heed pr add`). A task has one PR; pk writes it.
             guard task.pr == nil, let pull = PullRef(url: url) else { return }
@@ -1245,6 +1248,9 @@ final class AppModel {
         case "task.pin": togglePin()
         case "task.back": goBack()
         case "pin.jump": jumpToPin(Int(command.arguments.first ?? "") ?? 1)
+        case "scratch.new": startScratch(directory: command.arguments.joined(separator: " "))
+        case "task.promote": promoteScratch(title: command.arguments.joined(separator: " "))
+        case "scratch.close": closeCurrentScratch()
         case "task.new": openNewTask(title: command.arguments.joined(separator: " "))
         case "task.status": setStatus(command.arguments.joined(separator: " "))
         case "task.worktree": addWorktree()
@@ -1533,6 +1539,7 @@ final class AppModel {
     /// Pins or unpins in the note, through pk; the cursor stays on the task as it moves group.
     private func togglePin() {
         guard let task = currentTask else { return }
+        guard !task.isScratch else { return flash = "promote \(task.title) to a task first (:promote)" }
         if !task.pinned, list.pins.count >= TaskGroup.maxPins {
             flash = "already \(TaskGroup.maxPins) pins; unpin one first"
             return
@@ -1554,6 +1561,10 @@ final class AppModel {
         guard let task = currentTask else { return flash = "no task here" }
         guard let status = TaskStatus.named(text) else {
             return flash = "no status \(text.isEmpty ? "given" : text): done, blocked, in progress, review, todo, dropped"
+        }
+        if task.isScratch {
+            if status.endsTask { return closeScratch(task) }
+            return flash = "promote \(task.title) to a task first (:promote)"
         }
         guard status != task.status else { return flash = "\(task.title) is already \(status)" }
         guard status.endsTask else { return applyStatus(status, to: task) }
@@ -1612,6 +1623,12 @@ final class AppModel {
     private func addWorktree() {
         guard let task = currentTask else { return flash = "no task here" }
         if worktreeWaits[task.id] != nil { return createWorktree(for: task.id) }
+        if task.isScratch {
+            guard task.worktree == nil else {
+                return flash = "\(task.title) works in \(Paths.abbreviate(task.directory))"
+            }
+            return promoteScratch(title: "", addWorktree: true)
+        }
         guard task.worktree == nil else {
             return flash = task.worktreeName.map { "\(task.title) already has the worktree \($0)" }
                 ?? "\(task.title) works in the main checkout"
@@ -2750,7 +2767,27 @@ final class AppModel {
             let counted = UsageSync.updating(usage[taskID], of: task, session: session, to: tokens)
             guard counted != usage[taskID] else { return }
             commit(.usageChanged(task: taskID, counted))
-            scheduleUsageWrite(taskID, after: .seconds(60))
+            if !task.isScratch { scheduleUsageWrite(taskID, after: .seconds(60)) }
+        }
+    }
+
+    /// Reads a scratch conversation's best title from Claude's transcript (`custom-title` > `ai-title` > first user
+    /// prompt), off the main actor, so the sidebar row names itself without asking for a title up front.
+    private func refreshScratchTitle(of pane: String, in taskID: String, retry: Bool) {
+        guard !isFixture, let session = agents[pane]?.claudeSessionID,
+              let directory = layouts[taskID]?.pane(pane)?.directory
+        else { return }
+        let reader = transcripts
+        Task {
+            var found = await reader.title(of: session, directory: directory)
+            if found == nil, retry {
+                // `UserPromptSubmit` can fire slightly before Claude flushes the user message to the transcript.
+                try? await Task.sleep(for: .milliseconds(300))
+                found = await reader.title(of: session, directory: directory)
+            }
+            guard let title = found, var task = task(taskID), task.isScratch, task.title != title else { return }
+            task.title = title
+            commit(.taskUpserted(task))
         }
     }
 
@@ -2760,7 +2797,7 @@ final class AppModel {
         var counted = usage[id] ?? .starting(from: task.noteUsage)
         counted.pings.add(reply.tokens, model: reply.model)
         commit(.usageChanged(task: id, counted))
-        scheduleUsageWrite(id, after: .seconds(60))
+        if !task.isScratch { scheduleUsageWrite(id, after: .seconds(60)) }
     }
 
     /// Notes that do not say what Heed counted (after pk read them, or the prices changed) get it written.
@@ -3883,8 +3920,105 @@ final class AppModel {
             newTask = nil
         case let .create(title, context):
             newTask = nil
-            createTask(title: title, context: context)
+            switch form.purpose {
+            case .newTask:
+                createTask(title: title, context: context)
+            case let .promote(taskID, _, addWorktree):
+                performPromote(taskID: taskID, title: title, addWorktree: addWorktree)
+            }
         }
+    }
+
+    /// `⌘N` / `o` / `:scratch [dir]`: starts an ephemeral conversation immediately with no dialog and no Obsidian
+    /// note, ready to type into.
+    private func startScratch(directory: String = "") {
+        let trimmed = directory.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolved = trimmed.isEmpty ? Kibana.mainCheckout : Paths.expand(trimmed)
+        if !isFixture, !trimmed.isEmpty {
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: resolved, isDirectory: &isDir), isDir.boolValue else {
+                return flash = "no folder at \(Paths.abbreviate(resolved))"
+            }
+        }
+        let started = NewTask.startScratch(directory: resolved, settings: settings, integration: integration)
+        var changes = started.changes
+        if collapsed.contains(.scratch) {
+            changes.append(.collapsedChanged(collapsed.subtracting([.scratch])))
+        }
+        for case let .layoutChanged(_, layout) in changes {
+            autostart(layout.panes)
+        }
+        commit(changes)
+        view = .tasks
+        select(taskID: started.id)
+        if let agent = currentLayout?.panes.first(where: { $0.role == .agent }) { focusPane(agent.id) }
+        enterInsert()
+        flash = trimmed.isEmpty ? "new scratch chat" : "new scratch chat in \(Paths.abbreviate(resolved))"
+    }
+
+    /// `:promote [title]` (or `W` on a scratch): turns a scratch conversation into a real task note in place, keeping
+    /// its tabs, running Claude session and accumulated token usage.
+    private func promoteScratch(title: String = "", addWorktree: Bool = false) {
+        guard let task = currentTask else { return flash = "no task here" }
+        guard task.isScratch else { return flash = "\(task.title) is already a task" }
+        let trimmed = title.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty {
+            let current = task.title == NewTask.defaultScratchTitle ? nil : task.title
+            newTask = NewTaskForm(purpose: .promote(
+                taskID: task.id, currentTitle: current, addWorktree: addWorktree
+            ))
+            return
+        }
+        performPromote(taskID: task.id, title: trimmed, addWorktree: addWorktree)
+    }
+
+    private func performPromote(taskID: String, title: String, addWorktree: Bool) {
+        guard let scratch = task(taskID), scratch.isScratch else { return }
+        flash = "promoting to \(title)…"
+        Task {
+            let created: PkTask
+            do {
+                created = try await pk.new(title: title, id: taskID)
+            } catch {
+                return flash = "could not promote to \(title): \(error)"
+            }
+            guard let promoted = upsert(created, record: "promoted to task") else { return }
+            view = .tasks
+            select(taskID: promoted.id)
+            writeUsageWhereStale()
+            flash = "promoted to \(promoted.title)"
+            if addWorktree, currentTask?.id == promoted.id { self.addWorktree() }
+        }
+    }
+
+    /// `:close`: closes the current scratch conversation without creating a note.
+    private func closeCurrentScratch() {
+        guard let task = currentTask else { return flash = "no task here" }
+        guard task.isScratch else { return flash = "\(task.title) is a task; use dd or :status done" }
+        closeScratch(task)
+    }
+
+    private func closeScratch(_ task: WorkTask) {
+        let agents = layouts[task.id]?.panes.count { $0.role == .agent } ?? 0
+        let terminals = layouts[task.id]?.panes.count ?? 0
+        let remove: @MainActor () -> Void = { [weak self] in
+            guard let self else { return }
+            closeTerminals(of: task.id, onScreen: currentTask?.id == task.id)
+            commit(.taskRemoved(task.id))
+            flash = "closed \(task.title)"
+        }
+        guard terminals > 0 else { return remove() }
+        let mark = task.title.hasSuffix("?") ? "" : "?"
+        ask(Confirmation(
+            title: "Close “\(task.title)”\(mark)",
+            lines: [
+                "No note was created; it leaves the sidebar",
+                agents > 0
+                    ? "Its terminals close and \(agents == 1 ? "its agent stops" : "its \(agents) agents stop")"
+                    : "Its terminals close",
+            ],
+            accept: "Close", destructive: agents > 0
+        ) { remove() })
     }
 
     /// pk writes the note (In Progress, `context` under Notes); the task gets an agent in the main checkout, which

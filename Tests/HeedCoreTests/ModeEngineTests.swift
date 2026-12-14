@@ -152,17 +152,22 @@ struct ScopedKeyTests {
     @Test func scopedBindingsApplyOnlyInTheirView() {
         var engine = engine()
         #expect(press(&engine, "r") == [.unbound([KeyStroke("r")])])
-        #expect(press(&engine, "o") == [.run(CommandInvocation(name: "task.new"))])
+        #expect(press(&engine, "o") == [.run(CommandInvocation(name: "scratch.new"))])
+        #expect(press(&engine, "O") == [.run(CommandInvocation(name: "task.new"))])
         engine.scope = "inbox"
         #expect(press(&engine, "r") == [.run(CommandInvocation(name: "github.sync"))])
-        // o still makes a new task.
-        #expect(press(&engine, "o") == [.run(CommandInvocation(name: "task.new"))])
+        // o still starts a scratch conversation, O still makes a named task.
+        #expect(press(&engine, "o") == [.run(CommandInvocation(name: "scratch.new"))])
+        #expect(press(&engine, "O") == [.run(CommandInvocation(name: "task.new"))])
         #expect(press(&engine, "j") == [.run(CommandInvocation(name: "row.next"))])
     }
 
     @Test func oneKeyOneMeaning() {
-        // o is always a new task, s starts one from what you picked, and m pins.
-        #expect(DefaultKeys.normal.contains { $0 == ("o", "task.new") })
+        // o is always a new scratch chat, O is a named task, s starts one from what you picked, and m pins.
+        #expect(DefaultKeys.normal.contains { $0 == ("o", "scratch.new") })
+        #expect(DefaultKeys.normal.contains { $0 == ("O", "task.new") })
+        #expect(DefaultKeys.normal.contains { $0 == ("<D-n>", "scratch.new") })
+        #expect(DefaultKeys.insert.contains { $0 == ("<D-n>", "scratch.new") })
         #expect(DefaultKeys.normal.contains { $0 == ("m", "task.pin") })
         for (scope, table) in DefaultKeys.scoped {
             for (keys, command) in table {
@@ -173,9 +178,9 @@ struct ScopedKeyTests {
     }
 
     @Test func removedKeysAreGone() {
-        // History (x, dd), Start work (O), Repos and import went with their views. dd is back as Done, which asks.
+        // History (x, dd), Repos and import went with their views. dd is back as Done (asks), O is named new task.
         let normal = Set(DefaultKeys.normal.map(\.0))
-        for keys in ["x", "O", "gh", "gr", "zz", "]p", "[p", "gU"] {
+        for keys in ["x", "gh", "gr", "zz", "]p", "[p", "gU"] {
             #expect(!normal.contains(keys), "\(keys) is still bound")
         }
         #expect(DefaultKeys.normal.contains { $0 == ("dd", "task.status done") })

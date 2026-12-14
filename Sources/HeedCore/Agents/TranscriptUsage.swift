@@ -89,6 +89,109 @@ public enum TranscriptUsage {
     }
 }
 
+/// The title of a Claude Code session from its transcript, in preference order: an explicit `/rename` (`custom-title`),
+/// Claude's generated `ai-title`, else the first real user prompt (one line, truncated).
+public struct TranscriptTitle: Hashable, Sendable {
+    public var customTitle: String?
+    public var aiTitle: String?
+    public var firstPrompt: String?
+
+    public init(customTitle: String? = nil, aiTitle: String? = nil, firstPrompt: String? = nil) {
+        self.customTitle = customTitle
+        self.aiTitle = aiTitle
+        self.firstPrompt = firstPrompt
+    }
+
+    public static let maxLength = 56
+
+    /// The best title found so far, cleaned to one line and trimmed to `limit` characters; nil when nothing arrived
+    /// yet.
+    public func best(limit: Int = Self.maxLength) -> String? {
+        guard let raw = customTitle ?? aiTitle ?? firstPrompt else { return nil }
+        return Self.clean(raw, limit: limit)
+    }
+
+    private struct Line: Decodable {
+        struct Message: Decodable {
+            struct Block: Decodable {
+                let type: String?
+                let text: String?
+            }
+
+            let role: String?
+            let content: Content?
+
+            enum Content: Decodable {
+                case text(String)
+                case blocks([Block])
+
+                init(from decoder: Decoder) throws {
+                    let single = try decoder.singleValueContainer()
+                    if let string = try? single.decode(String.self) {
+                        self = .text(string)
+                    } else if let blocks = try? single.decode([Block].self) {
+                        self = .blocks(blocks)
+                    } else {
+                        self = .text("")
+                    }
+                }
+
+                var firstText: String? {
+                    switch self {
+                    case let .text(string): string
+                    case let .blocks(blocks): blocks.first { $0.type == "text" && !($0.text ?? "").isEmpty }?.text
+                    }
+                }
+            }
+        }
+
+        let type: String?
+        let customTitle: String?
+        let aiTitle: String?
+        let isMeta: Bool?
+        let message: Message?
+    }
+
+    private static let customKey = Data(#""custom-title""#.utf8)
+    private static let aiKey = Data(#""ai-title""#.utf8)
+    private static let userKey = Data(#""user""#.utf8)
+
+    /// Folds whole JSONL lines from `data` into this title state.
+    public mutating func absorb(_ data: Data) {
+        let decoder = JSONDecoder()
+        for line in data.split(separator: UInt8(ascii: "\n")) {
+            let hasTitle = line.range(of: Self.customKey) != nil || line.range(of: Self.aiKey) != nil
+            let checkUser = firstPrompt == nil && line.range(of: Self.userKey) != nil
+            guard hasTitle || checkUser, let entry = try? decoder.decode(Line.self, from: Data(line)) else {
+                continue
+            }
+            switch entry.type {
+            case "custom-title":
+                if let text = entry.customTitle.flatMap({ Self.clean($0, limit: 200) }) { customTitle = text }
+            case "ai-title":
+                if let text = entry.aiTitle.flatMap({ Self.clean($0, limit: 200) }) { aiTitle = text }
+            case "user":
+                guard firstPrompt == nil, entry.isMeta != true, entry.message?.role == "user",
+                      let text = entry.message?.content?.firstText
+                else { continue }
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                // Skip Claude Code's XML command / system wrappers (`<command-name>`, `<local-command-…>`).
+                guard !trimmed.isEmpty, !trimmed.hasPrefix("<") else { continue }
+                firstPrompt = trimmed
+            default:
+                continue
+            }
+        }
+    }
+
+    static func clean(_ raw: String, limit: Int) -> String? {
+        let oneLine = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !oneLine.isEmpty else { return nil }
+        guard oneLine.count > limit, limit > 1 else { return oneLine }
+        return String(oneLine.prefix(limit - 1)).trimmingCharacters(in: .whitespaces) + "…"
+    }
+}
+
 /// Reads sessions' usage from their transcripts, each file from where the last read stopped (they grow to tens of
 /// MB). Off the main actor. The first read of a session after launch reads it whole, which gives the same figure as
 /// before: a session's usage is always all of it.
@@ -96,6 +199,7 @@ public actor TranscriptReader {
     private struct Cursor {
         var offset: UInt64 = 0
         var usage = TokenUsage()
+        var title = TranscriptTitle()
         var seen = TranscriptUsage.RecentIDs()
     }
 
@@ -110,10 +214,18 @@ public actor TranscriptReader {
     public func session(_ id: String, directory: String) -> TokenUsage? {
         let files = TranscriptUsage.files(session: id, directory: directory, home: home)
         guard !files.isEmpty else { return nil }
-        return files.reduce(TokenUsage()) { $0 + read($1) }
+        return files.reduce(TokenUsage()) { $0 + read($1).usage }
     }
 
-    private func read(_ path: String) -> TokenUsage {
+    /// The session's best title from its main transcript (`custom-title` > `ai-title` > first user prompt), or nil.
+    public func title(of id: String, directory: String) -> String? {
+        let folder = "\(home)/.claude/projects/\(AgentIntegration.claudeProjectFolder(directory))"
+        let main = "\(folder)/\(id).jsonl"
+        guard FileManager.default.fileExists(atPath: main) else { return nil }
+        return read(main).title.best()
+    }
+
+    private func read(_ path: String) -> Cursor {
         var cursor = cursors[path] ?? Cursor()
         let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? UInt64) ?? 0
         if size < cursor.offset { cursor = Cursor() }
@@ -123,12 +235,13 @@ public actor TranscriptReader {
             let data = (try? handle.readToEnd()) ?? Data()
             // A line still being written is left for the next read.
             if let end = data.lastIndex(of: UInt8(ascii: "\n")) {
-                let complete = data[data.startIndex ... end]
-                cursor.usage += TranscriptUsage.usage(in: Data(complete), seen: &cursor.seen)
+                let complete = Data(data[data.startIndex ... end])
+                cursor.usage += TranscriptUsage.usage(in: complete, seen: &cursor.seen)
+                cursor.title.absorb(complete)
                 cursor.offset += UInt64(complete.count)
             }
         }
         cursors[path] = cursor
-        return cursor.usage
+        return cursor
     }
 }

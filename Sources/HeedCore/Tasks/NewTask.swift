@@ -1,8 +1,15 @@
 import Foundation
 
-/// The new task dialog as a value: only a title. Typing edits it, `↩` creates the task, `⎋` cancels. A task started
-/// from GitHub items or a PR also carries `context`, the agent's first prompt, shown but not edited.
+/// The new task (or promote scratch) dialog as a value: only a title. Typing edits it, `↩` creates the task, `⎋`
+/// cancels. A task started from GitHub items or a PR also carries `context`, the agent's first prompt, shown but not
+/// edited.
 public struct NewTaskForm: Sendable {
+    public enum Purpose: Equatable, Sendable {
+        case newTask
+        /// Turns an existing scratch conversation into a real task note in place, optionally starting `W` right after.
+        case promote(taskID: String, currentTitle: String?, addWorktree: Bool)
+    }
+
     public enum Outcome: Equatable, Sendable {
         case handled
         case create(title: String, context: String)
@@ -13,11 +20,13 @@ public struct NewTaskForm: Sendable {
 
     public private(set) var title: String
     public let context: String
+    public let purpose: Purpose
     public private(set) var error: String?
 
-    public init(title: String = "", context: String = "") {
+    public init(title: String = "", context: String = "", purpose: Purpose = .newTask) {
         self.title = title
         self.context = context
+        self.purpose = purpose
     }
 
     public mutating func handle(_ stroke: KeyStroke) -> Outcome {
@@ -67,6 +76,25 @@ public struct NewTaskForm: Sendable {
 public enum NewTask {
     /// Makes ids for new tasks and agent tabs; screenshots pin it so command lines never change between runs.
     public nonisolated(unsafe) static var newID: () -> String = { UUID().uuidString.lowercased() }
+    /// A scratch conversation's title until its first prompt (or Claude's title) arrives.
+    public static let defaultScratchTitle = "New chat"
+
+    /// Starts an ephemeral scratch conversation with no Obsidian note, ready to type into at once. If it later
+    /// becomes real work, creating a note with `task_id == id` promotes it in place.
+    public static func startScratch(
+        directory: String = Kibana.mainCheckout, settings: WorkSettings, integration: IntegrationFiles?,
+        now: Date = Date()
+    ) -> (id: String, changes: [DomainChange]) {
+        let task = WorkTask(
+            id: newID(),
+            title: defaultScratchTitle,
+            status: .inProgress,
+            kind: WorkTask.scratchKind,
+            worktree: directory == Kibana.mainCheckout ? nil : directory,
+            lastActivity: now
+        )
+        return (task.id, start(task, context: "", settings: settings, integration: integration, now: now))
+    }
 
     /// The task pk just created, with one agent tab where it works (the main checkout, for a new task), its Claude
     /// session id picked up front. The changes are the task, its layout and its agent tab. Without Claude, a shell.

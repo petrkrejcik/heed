@@ -54,6 +54,10 @@ struct Sidebar: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("No tasks yet.").foregroundStyle(Theme.fg2)
                     HStack(spacing: 6) {
+                        KeyCap(text: model.keyCap(for: "scratch.new") ?? "⌘N")
+                        Text("new chat").foregroundStyle(Theme.fg3)
+                    }
+                    HStack(spacing: 6) {
                         KeyCap(text: model.keyCap(for: "task.new") ?? ":task.new")
                         Text("new task").foregroundStyle(Theme.fg3)
                     }
@@ -77,11 +81,14 @@ struct Sidebar: View {
                 .frame(width: 10)
             if section.group == .pinned {
                 Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(Theme.fg3)
+            } else if section.group == .scratch {
+                Image(systemName: "bubble.left").font(.system(size: 9)).foregroundStyle(Theme.fg3)
             }
             let count = section.group == .pinned ? "\(pins)/\(TaskGroup.maxPins)" : "\(section.tasks.count)"
             SectionHeader(title: "\(section.group.rawValue) · \(count)")
             Spacer()
             if section.group == .pinned { KeyCap(text: "'") }
+            if section.group == .scratch { KeyCap(text: "⌘N") }
         }
         .padding(.horizontal, 16)
         .padding(.top, 14)

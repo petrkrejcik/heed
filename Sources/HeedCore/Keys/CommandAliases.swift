@@ -6,6 +6,9 @@ public enum CommandAliases {
         let args = typed.arguments
         switch typed.name {
         case "new": return CommandInvocation(name: "task.new", arguments: args)
+        case "scratch", "chat": return CommandInvocation(name: "scratch.new", arguments: args)
+        case "promote": return CommandInvocation(name: "task.promote", arguments: args)
+        case "close": return CommandInvocation(name: "scratch.close", arguments: args)
         case "task": return CommandInvocation(name: "task.open", arguments: args)
         case "status": return CommandInvocation(name: "task.status", arguments: args)
         case "pin": return CommandInvocation(name: "task.pin", arguments: args)

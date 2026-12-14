@@ -23,6 +23,10 @@ struct CommandCoverageTests {
     @Test func aliasesNameRealCommands() {
         for line in [
             "new",
+            "scratch",
+            "chat",
+            "promote My task",
+            "close",
             "pr 12",
             "tasks",
             "inbox",

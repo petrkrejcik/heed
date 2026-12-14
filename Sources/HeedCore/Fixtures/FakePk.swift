@@ -14,7 +14,7 @@ public actor FakePk {
             kibanaWorktrees: "\(home)/www/kibana.worktrees", portsFile: "\(home)/.kbni-ports",
             caddyfile: "/opt/homebrew/etc/Caddyfile"
         )
-        self.tasks = tasks.map { task in
+        self.tasks = tasks.filter { !$0.isScratch }.map { task in
             PkTask(
                 id: task.id, title: task.title, status: task.status.rawValue, pinned: task.pinned, kind: task.kind,
                 issue: task.issue, pr: task.pr, worktree: task.worktree, branch: task.branch, port: task.port,
@@ -63,11 +63,25 @@ public actor FakePk {
                 code: "invalid_params",
                 message: "title must be a non-empty string"
             ) }
+            let explicitID = (params["id"] as? String)?.trimmingCharacters(in: .whitespaces)
+            if let explicitID {
+                guard !explicitID.isEmpty else {
+                    throw PkError(code: "invalid_params", message: "id must be a non-empty string")
+                }
+                if let clash = tasks.first(where: { $0.id == explicitID }) {
+                    throw PkError(
+                        code: "task_error",
+                        message: "Task id '\(explicitID)' is already used by \(clash.title)"
+                    )
+                }
+            }
             let note = "\(paths.projects)/\(title).md"
             guard !tasks.contains(where: { $0.notePath == note }) else {
                 throw PkError(code: "task_error", message: "Note already exists: \(note)")
             }
-            let task = PkTask(id: NewTask.newID(), title: title, status: TaskStatus.inProgress.rawValue, notePath: note)
+            let task = PkTask(
+                id: explicitID ?? NewTask.newID(), title: title, status: TaskStatus.inProgress.rawValue, notePath: note
+            )
             tasks.append(task)
             return try encoder.encode(["task": task])
         case "task.status":
