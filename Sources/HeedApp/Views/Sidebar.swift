@@ -34,39 +34,6 @@ struct Sidebar: View {
                 )
             }
 
-            ScrollViewReader { proxy in
-                ListScroll {
-                    ListStack(alignment: .leading, spacing: 0) {
-                        ForEach(list.sections, id: \.group) { section in
-                            VStack(alignment: .leading, spacing: 0) {
-                                groupHeader(section, pins: list.pins.count)
-                                ForEach(section.collapsed ? [] : section.tasks) { task in
-                                    let index = list.index(of: task.id) ?? 0
-                                    TaskRow(
-                                        task: task,
-                                        rollup: list.rollup(of: task.id),
-                                        isCursor: index == model.cursor,
-                                        pinNumber: list.pins.firstIndex(of: task).map { $0 + 1 },
-                                        hint: model.hintLabel(for: .task(task.id)),
-                                        pull: model.pullTag(of: task)
-                                    )
-                                    .contentShape(Rectangle())
-                                    .onTapGesture { model.clickTask(task.id) }
-                                    .simultaneousGesture(TapGesture(count: 2).onEnded {
-                                        model.clickTask(task.id, insert: true)
-                                    })
-                                    .rightClickMenu { model.rightClickTask(task.id) } _: { model.taskMenu(task.id) }
-                                    .id(task.id)
-                                }
-                            }
-                        }
-                    }
-                }
-                .onChange(of: model.cursor) {
-                    if let id = model.currentTask?.id { proxy.scrollTo(id) }
-                }
-            }
-
             if list.all.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     if !model.tasks.isEmpty {
@@ -89,11 +56,54 @@ struct Sidebar: View {
                 }
                 .font(Theme.ui(12.5))
                 .padding(16)
-            }
-            Spacer(minLength: 0)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .contentShape(Rectangle())
                 .rightClickMenu { model.rightClickSidebar() } _: { model.sidebarMenu() }
+            } else {
+                GeometryReader { geometry in
+                    ScrollViewReader { proxy in
+                        ListScroll {
+                            ListStack(alignment: .leading, spacing: 0) {
+                                ForEach(list.sections, id: \.group) { section in
+                                    VStack(alignment: .leading, spacing: 0) {
+                                        groupHeader(section, pins: list.pins.count)
+                                        ForEach(section.collapsed ? [] : section.tasks) { task in
+                                            let index = list.index(of: task.id) ?? 0
+                                            TaskRow(
+                                                task: task,
+                                                rollup: list.rollup(of: task.id),
+                                                isCursor: index == model.cursor,
+                                                pinNumber: list.pins.firstIndex(of: task).map { $0 + 1 },
+                                                hint: model.hintLabel(for: .task(task.id)),
+                                                pull: model.pullTag(of: task)
+                                            )
+                                            .contentShape(Rectangle())
+                                            .onTapGesture { model.clickTask(task.id) }
+                                            .simultaneousGesture(TapGesture(count: 2).onEnded {
+                                                model.clickTask(task.id, insert: true)
+                                            })
+                                            .rightClickMenu { model.rightClickTask(task.id) } _: {
+                                                model.taskMenu(task.id)
+                                            }
+                                            .id(task.id)
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(.bottom, 12)
+                            .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .topLeading)
+                            .background {
+                                Color.clear
+                                    .contentShape(Rectangle())
+                                    .rightClickMenu { model.rightClickSidebar() } _: { model.sidebarMenu() }
+                            }
+                        }
+                        .onChange(of: model.cursor) {
+                            if let id = model.currentTask?.id { proxy.scrollTo(id) }
+                        }
+                    }
+                }
+            }
         }
         .frame(width: width)
         .background(Theme.bg2)
