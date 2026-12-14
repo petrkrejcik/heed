@@ -259,7 +259,9 @@ public enum UsageSync {
         _ tasks: [WorkTask], usage: [String: TaskUsage], prices: Prices
     ) -> [(task: String, usage: NoteUsage)] {
         tasks.compactMap { task in
-            guard let counted = usage[task.id], !counted.tokens.isEmpty else { return nil }
+            guard !task.isScratch, let counted = usage[task.id], !counted.tokens.isEmpty else {
+                return nil
+            }
             let figures = counted.note(prices: prices).usage
             return figures == task.noteUsage?.rounded ? nil : (task.id, figures)
         }

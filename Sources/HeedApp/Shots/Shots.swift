@@ -43,7 +43,7 @@ enum Shots {
 
     static let gettingStarted: [Shot] = [
         Shot(id: "getting-started/first-run", crop: .dialog, prepare: { $0.showFirstRun(report: firstRunReport) }),
-        Shot(id: "getting-started/first-task-1-new", keys: "o" + typed("Fix image upload 403"), crop: .dialog),
+        Shot(id: "getting-started/first-task-1-new", keys: "O" + typed("Fix image upload 403"), crop: .dialog),
         Shot(id: "getting-started/first-task-2-working", keys: "2j", highlight: [.panes]),
         Shot(id: "getting-started/first-task-3-asking", keys: "j", highlight: [.sidebar, .panes]),
         Shot(id: "getting-started/first-task-4-insert", keys: "ji", highlight: [.panes]),
@@ -64,7 +64,7 @@ enum Shots {
     static let landing: [Shot] = [
         Shot(id: "landing/main", chrome: false, keys: "2j"),
         Shot(id: "landing/states", chrome: false, keys: "j"),
-        Shot(id: "landing/new-task", chrome: false, keys: "o" + typed("Fix image upload 403")),
+        Shot(id: "landing/new-task", chrome: false, keys: "O" + typed("Fix image upload 403")),
         Shot(id: "landing/agents", subject: .settings(.agents), size: CGSize(width: 1100, height: 700)),
         Shot(id: "landing/keys", chrome: false, keys: "?"),
         Shot(id: "landing/prs", chrome: false, keys: "gp"),
@@ -101,7 +101,7 @@ enum Shots {
         Shot(id: "tasks/resume", crop: .dialog, prepare: { $0.showResumeForFixture() }),
         Shot(id: "tasks/filter-typing", keys: "/upload", crop: .statusBar, cropPadding: 0),
         Shot(id: "tasks/filter-kept", size: CGSize(width: 1440, height: 640), keys: "/upload<CR>", crop: .sidebar),
-        Shot(id: "tasks/new-task", keys: "o" + typed("Fix image upload 403"), crop: .dialog),
+        Shot(id: "tasks/new-task", keys: "O" + typed("Fix image upload 403"), crop: .dialog),
         Shot(id: "tasks/new-task-picked", keys: "gi<Space>j<Space>", highlight: [.list, .pickedPanel]),
         Shot(id: "tasks/new-task-from-github", keys: "gis", crop: .dialog),
         Shot(id: "tasks/web-page", keys: "2jl:tab.go<Space>3<CR>", highlight: [.tabStrip, .panes]),

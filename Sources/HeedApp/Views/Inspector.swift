@@ -15,7 +15,14 @@ struct Inspector: View {
                         CollapseButton(systemImage: "sidebar.right", key: "zi") { model.toggleInspector() }
                     }
                     VStack(alignment: .leading, spacing: 5) {
-                        field("status", task.status.rawValue, tint: task.status == .blocked ? Theme.block : Theme.fg)
+                        if task.isScratch {
+                            field("kind", "scratch (no note yet)", tint: Theme.fg2)
+                        } else {
+                            field(
+                                "status", task.status.rawValue,
+                                tint: task.status == .blocked ? Theme.block : Theme.fg
+                            )
+                        }
                         field("checkout", Paths.abbreviate(task.directory))
                         if let branch = task.branch { field("branch", branch) }
                         if let port = task.port {
@@ -116,6 +123,12 @@ struct Inspector: View {
                         model.openLink(IssueLinks.compareURL(repo: Kibana.repo, branch: branch), from: task.id)
                     }
             }
+        } else if task.isScratch {
+            Text("Scratch conversation — tell the agent “make this a task”, or press W / :promote to turn it into a "
+                + "task note in place.")
+                .font(Theme.ui(11.5))
+                .foregroundStyle(Theme.fg3)
+                .fixedSize(horizontal: false, vertical: true)
         } else {
             Text("No PR or issue yet. An agent's `gh pr create` links its PR; `heed pr add <url>` or "
                 + "`heed issue add <url>` link one by hand.")

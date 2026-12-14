@@ -36,7 +36,7 @@ public enum Commands {
         .init("group.prev", "first row of this group, or of the one before", .move),
         .init(
             "section.toggle", "collapse / expand a sidebar section: the cursor's, or one by name", .move,
-            arguments: "[pinned|todo|in progress|blocked|review|done|dropped]"
+            arguments: "[pinned|scratch|todo|in progress|blocked|review|done|dropped]"
         ),
         .init("task.filter", "filter the current view (typed in the status bar)", .move),
         .init("filter.clear", "clear the current view's filter", .move),
@@ -55,6 +55,9 @@ public enum Commands {
             "keep cache warm: ping the task's agent before its prompt cache expires, until [keepwarm] until (toggle)",
             .move, arguments: "[on|off]"
         ),
+        .init("scratch.new", "new scratch conversation: no title, no note", .move, arguments: "[directory]"),
+        .init("task.promote", "promote scratch conversation into a task note in place", .move, arguments: "[title]"),
+        .init("scratch.close", "close scratch conversation (no note left behind)", .move),
         .init("task.new", "new task: only a title", .move, arguments: "[title]"),
         .init(
             "task.status", "set the task's status in its note (done and dropped close its terminals)", .move,

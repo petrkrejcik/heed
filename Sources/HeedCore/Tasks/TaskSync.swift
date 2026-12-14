@@ -29,7 +29,7 @@ public enum TaskSync {
             guard let id = pk.id, seen.insert(id).inserted else { continue }
             if let change = update(pk, existing: byID[id], now: now) { changes.append(change) }
         }
-        for task in current where !seen.contains(task.id) {
+        for task in current where !seen.contains(task.id) && !task.isScratch {
             changes.append(.taskRemoved(task.id))
         }
         return changes

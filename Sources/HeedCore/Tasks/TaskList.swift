@@ -56,9 +56,11 @@ public struct TaskRollup: Hashable, Sendable {
     }
 }
 
-/// The sidebar's sections, in order: Pinned, then the Kanban's columns. A task sits in exactly one.
+/// The sidebar's sections, in order: Pinned, Scratch (ephemeral conversations with no note), then the Kanban's
+/// columns. A task sits in exactly one.
 public enum TaskGroup: String, CaseIterable, Sendable, Codable {
     case pinned = "Pinned"
+    case scratch = "Scratch"
     case toDo = "To Do"
     case inProgress = "In Progress"
     case blocked = "Blocked"
@@ -73,9 +75,11 @@ public enum TaskGroup: String, CaseIterable, Sendable, Codable {
     /// What a sidebar shows closed until you open it: the work not started and the work finished.
     public static let collapsedByDefault: Set<TaskGroup> = [.toDo, .done, .dropped]
 
-    /// A pinned task sits under Pinned whatever its status (so `'1`..`'9` stay put); the others under their status.
+    /// A scratch sits under Scratch; a pinned task under Pinned whatever its status (so `'1`..`'9` stay put); the
+    /// others under their status.
     public static func of(_ task: WorkTask) -> TaskGroup {
-        task.pinned ? .pinned : TaskGroup(status: task.status)
+        if task.isScratch { return .scratch }
+        return task.pinned ? .pinned : TaskGroup(status: task.status)
     }
 
     public init(status: TaskStatus) {
@@ -90,10 +94,12 @@ public enum TaskGroup: String, CaseIterable, Sendable, Codable {
         }
     }
 
-    /// A section as typed after `:section`: `pinned`, `other`, or a status as `:status` takes it (`todo`, `review`).
+    /// A section as typed after `:section`: `pinned`, `scratch`, `other`, or a status as `:status` takes it (`todo`,
+    /// `review`).
     public static func named(_ text: String) -> TaskGroup? {
         let key = text.trimmingCharacters(in: .whitespaces).lowercased()
         if ["pinned", "pins", "pin"].contains(key) { return .pinned }
+        if ["scratch", "chat", "chats"].contains(key) { return .scratch }
         if key == "other" { return .other }
         return TaskStatus.named(key).map(TaskGroup.init(status:))
     }
@@ -126,7 +132,11 @@ public struct TaskList: Sendable {
         let grouped = Dictionary(grouping: tasks, by: TaskGroup.of)
         sections = TaskGroup.allCases.compactMap { group in
             guard let members = grouped[group], !members.isEmpty else { return nil }
-            let sorted = group == .pinned ? members.sorted(by: Self.byTitle) : members.sorted(by: Self.newestFirst)
+            let sorted = switch group {
+            case .pinned: members.sorted(by: Self.byTitle)
+            case .scratch: members.sorted(by: Self.scratchNewestFirst)
+            default: members.sorted(by: Self.newestFirst)
+            }
             return Section(group: group, tasks: sorted, collapsed: collapsed.contains(group))
         }
         all = sections.flatMap(\.tasks)
@@ -139,6 +149,14 @@ public struct TaskList: Sendable {
         case .orderedDescending: false
         case .orderedSame: lhs.id < rhs.id
         }
+    }
+
+    /// Scratches stay in creation order (newest first), never by title or activity, so an auto-title arriving after
+    /// the first prompt never makes rows jump.
+    private static func scratchNewestFirst(_ lhs: WorkTask, _ rhs: WorkTask) -> Bool {
+        let left = lhs.timeline.first?.at ?? lhs.lastActivity
+        let right = rhs.timeline.first?.at ?? rhs.lastActivity
+        return left != right ? left > right : lhs.id < rhs.id
     }
 
     /// By the note's `created` day, newest first (one pk hasn't dated yet first of all), then by title. Never by

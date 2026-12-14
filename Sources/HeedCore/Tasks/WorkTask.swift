@@ -138,9 +138,13 @@ public struct WorkTask: Identifiable, Hashable, Sendable, Codable {
         self.timeline = timeline
     }
 
+    public static let scratchKind = "scratch"
+
     public var pull: PullRef? { pr.flatMap(PullRef.init(url:)) }
     public var issueRef: IssueRef? { issue.flatMap(IssueRef.init(url:)) }
     public var isReview: Bool { kind == "review" }
+    /// An ephemeral conversation started without a note; promotes in place when a task note is created with its `id`.
+    public var isScratch: Bool { kind == Self.scratchKind }
 
     /// Where its agents and shells run: its worktree, else the main checkout.
     public var directory: String { worktree ?? Kibana.mainCheckout }

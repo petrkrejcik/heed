@@ -209,13 +209,15 @@ public struct PkBridge: Sendable {
         try await call("task.get", ["id": reference], as: TaskResult.self).task
     }
 
-    public func new(title: String, context: String? = nil) async throws -> PkTask {
+    public func new(title: String, context: String? = nil, id: String? = nil) async throws -> PkTask {
         struct Params: Encodable, Sendable {
             var title: String
             var context: String?
+            var id: String?
         }
         let context = context.flatMap { $0.isEmpty ? nil : $0 }
-        return try await call("task.new", Params(title: title, context: context), as: TaskResult.self).task
+        let id = id.flatMap { $0.isEmpty ? nil : $0 }
+        return try await call("task.new", Params(title: title, context: context, id: id), as: TaskResult.self).task
     }
 
     /// A review set to Done also loses its worktree, when nothing would be lost; that can take a while.

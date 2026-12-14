@@ -17,6 +17,8 @@ public struct MenuItem: Equatable, Sendable {
     public var typed: String {
         let name = switch command.name {
         case "task.status": "status"
+        case "task.promote": "promote"
+        case "scratch.close": "close"
         case "cache.keepWarm": "keepwarm"
         default: command.name
         }
@@ -67,9 +69,6 @@ public enum ContextMenus {
     /// agent, then Status. The menu selects the task first, so `overlay.item` is the task's PR page, and shows its key
     /// (`go`).
     public static func task(_ task: WorkTask, keepWarm: KeepWarmItem? = nil) -> [MenuEntry] {
-        let pull: [MenuEntry] = task.pull == nil ? [] : [.item(MenuItem("Pull request", CommandInvocation(
-            name: "overlay.item"
-        )))]
         // Greyed without a live cache: there is nothing to keep, and a ping would rebuild it at full price.
         let warm: [MenuEntry] = keepWarm.map { item in
             [.item(MenuItem(
@@ -77,6 +76,17 @@ public enum ContextMenus {
                 checked: item.on
             ))]
         } ?? []
+        if task.isScratch {
+            let worktree: [MenuEntry] = task.worktree == nil ? [.item(MenuItem(
+                "Add worktree…", CommandInvocation(name: "task.worktree")
+            ))] : []
+            return [.header(task.title), .item(MenuItem("Promote to task…", CommandInvocation(name: "task.promote")))]
+                + worktree + warm
+                + [.separator, .item(MenuItem("Close…", CommandInvocation(name: "task.status", arguments: ["done"])))]
+        }
+        let pull: [MenuEntry] = task.pull == nil ? [] : [.item(MenuItem("Pull request", CommandInvocation(
+            name: "overlay.item"
+        )))]
         return [.header(task.title)] + pull + warm + [.submenu("Status", statuses(current: task.status))]
     }
 
