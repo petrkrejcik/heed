@@ -65,9 +65,9 @@ public enum ContextMenus {
         }
     }
 
-    /// A task in the sidebar or the rail: its title, its PR page when it has a PR, Keep cache warm when it has an
-    /// agent, then Status. The menu selects the task first, so `overlay.item` is the task's PR page, and shows its key
-    /// (`go`).
+    /// A task in the sidebar or the rail: its title, its contextual helper actions (PR page, Add worktree, Run Kibana,
+    /// Keep cache warm, Pin/Unpin), then Status. A scratch row offers Promote to task…, Add worktree…, Keep cache warm
+    /// and Close…. The menu selects the task first, so every command acts on the clicked row and shows its key.
     public static func task(_ task: WorkTask, keepWarm: KeepWarmItem? = nil) -> [MenuEntry] {
         // Greyed without a live cache: there is nothing to keep, and a ping would rebuild it at full price.
         let warm: [MenuEntry] = keepWarm.map { item in
@@ -84,10 +84,30 @@ public enum ContextMenus {
                 + worktree + warm
                 + [.separator, .item(MenuItem("Close…", CommandInvocation(name: "task.status", arguments: ["done"])))]
         }
-        let pull: [MenuEntry] = task.pull == nil ? [] : [.item(MenuItem("Pull request", CommandInvocation(
-            name: "overlay.item"
-        )))]
-        return [.header(task.title)] + pull + warm + [.submenu("Status", statuses(current: task.status))]
+        var entries: [MenuEntry] = [.header(task.title)]
+        if task.pull != nil {
+            entries.append(.item(MenuItem("Pull request", CommandInvocation(name: "overlay.item"))))
+        }
+        if task.worktree == nil, !task.status.endsTask {
+            entries.append(.item(MenuItem("Add worktree", CommandInvocation(name: "task.worktree"))))
+        }
+        if !task.running, !task.status.endsTask {
+            entries.append(.item(MenuItem("Run Kibana", CommandInvocation(name: "kibana.run"))))
+        }
+        entries += warm
+        if task.pinned || !task.status.endsTask {
+            entries.append(.item(MenuItem(task.pinned ? "Unpin" : "Pin", CommandInvocation(name: "task.pin"))))
+        }
+        entries.append(.submenu("Status", statuses(current: task.status)))
+        return entries
+    }
+
+    /// Right-clicking the sidebar header, Scratch section header, or empty space below the rows.
+    public static func sidebar() -> [MenuEntry] {
+        [
+            .item(MenuItem("New scratch chat", CommandInvocation(name: "scratch.new"))),
+            .item(MenuItem("New task…", CommandInvocation(name: "task.new"))),
+        ]
     }
 
     /// Every status pk knows, the task's own checked. Done and Dropped ask first, hence the ellipsis.

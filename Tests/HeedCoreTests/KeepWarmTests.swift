@@ -99,7 +99,7 @@ struct KeepWarmTests {
     @Test func theCommandAndItsMenuItem() {
         #expect(CommandAliases.resolve("keepwarm off") == CommandInvocation(name: "cache.keepWarm", arguments: ["off"]))
         let task = WorkTask(id: "t", title: "t")
-        let item = { (warm: ContextMenus.KeepWarmItem) -> MenuItem? in
+        let item = { (warm: ContextMenus.KeepWarmItem?) -> MenuItem? in
             ContextMenus.task(task, keepWarm: warm).lazy.compactMap { entry -> MenuItem? in
                 if case let .item(item) = entry, item.title == "Keep cache warm" { item } else { nil }
             }.first
@@ -110,8 +110,8 @@ struct KeepWarmTests {
         #expect(item(.init(on: false, cacheLive: false))?.enabled == false)
         #expect(item(.init(on: true, cacheLive: false))?.enabled == true)
         #expect(item(.init(on: false, cacheLive: true))?.typed == ":keepwarm")
-        // Without an agent there is no item: the title, then Status.
-        #expect(ContextMenus.task(task).count == 2)
+        // Without an agent there is no Keep cache warm item.
+        #expect(item(nil) == nil)
     }
 }
 

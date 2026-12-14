@@ -4481,6 +4481,10 @@ final class AppModel {
         return true
     }
 
+    func rightClickSidebar() -> Bool { clicksReachLists }
+
+    func sidebarMenu() -> [MenuEntry] { ContextMenus.sidebar() }
+
     func taskMenu(_ id: String) -> [MenuEntry] {
         guard let task = task(id) else { return [] }
         let agent = layouts[id]?.taskAgent.flatMap { agents[$0] }

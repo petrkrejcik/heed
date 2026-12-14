@@ -16,6 +16,8 @@ struct Sidebar: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
+            .contentShape(Rectangle())
+            .rightClickMenu { model.rightClickSidebar() } _: { model.sidebarMenu() }
 
             ScrollViewReader { proxy in
                 ListScroll {
@@ -66,6 +68,9 @@ struct Sidebar: View {
                 .padding(16)
             }
             Spacer(minLength: 0)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+                .rightClickMenu { model.rightClickSidebar() } _: { model.sidebarMenu() }
         }
         .frame(width: width)
         .background(Theme.bg2)
@@ -95,6 +100,7 @@ struct Sidebar: View {
         .padding(.bottom, 6)
         .contentShape(Rectangle())
         .onTapGesture { model.clickSection(section.group) }
+        .rightClickMenu { model.rightClickSidebar() } _: { model.sidebarMenu() }
         .help("collapse / expand (\(model.keyCap(for: "section.toggle") ?? "za"))")
     }
 }

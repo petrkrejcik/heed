@@ -30,7 +30,10 @@
 - Never block the main actor: no `Process.waitUntilExit`, file or network IO on it.
 - All libghostty calls live in `Sources/HeedTerminal`.
 - Keys: add a command to `Commands.all`, bind it in `DefaultKeys`, handle it in `AppModel.perform`. Never handle a key
-  anywhere else.
+ anywhere else.
+- Context menus: keep helper actions (like `Promote to task…`, `Add worktree`, `Run Kibana`, `Keep cache warm`, `Pin`,
+ `Close…`) easy to discover via right-click (`Sources/HeedCore/Keys/ContextMenus.swift`), contextual to the clicked
+ row/area, running the same commands as the keyboard.
 - Check UI against the design with `HEED_SNAPSHOT` (see README).
 - **After every feature merged into `main`, install it** with `scripts/install-local.sh` (no `--open`). Petr usually
  has the installed Heed Fork open, with agents in it (`persist = "none"`: a restart ends them). Never quit, kill or

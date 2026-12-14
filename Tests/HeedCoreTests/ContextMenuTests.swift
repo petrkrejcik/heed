@@ -17,20 +17,40 @@ private func statusMenu(_ task: WorkTask) -> [MenuEntry] {
 }
 
 struct ContextMenuTests {
-    @Test func taskMenuIsItsTitleThenStatus() {
+    @Test func taskMenuIncludesContextualHelpersAndStatus() {
         let menu = ContextMenus.task(WorkTask(title: "Fix the flyout"))
-        #expect(menu.count == 2)
         #expect(menu.first == .header("Fix the flyout"))
         #expect(menu.last == .submenu("Status", statusMenu(WorkTask(title: "t"))))
+        let topTitles = menu.compactMap { entry -> String? in
+            if case let .item(item) = entry { return item.title }
+            return nil
+        }
+        #expect(topTitles == ["Add worktree", "Run Kibana", "Pin"])
+
+        // A task with a worktree, running Kibana, and pinned omits Add worktree / Run Kibana and shows Unpin.
+        let running = WorkTask(title: "Fix", pinned: true, worktree: "/wt/fix", running: true)
+        let runningTitles = ContextMenus.task(running).compactMap { entry -> String? in
+            if case let .item(item) = entry { return item.title }
+            return nil
+        }
+        #expect(runningTitles == ["Unpin"])
+
+        // A Done task omits active helpers and keeps only Status.
+        let done = WorkTask(title: "Old", status: .done)
+        #expect(ContextMenus.task(done).count == 2)
     }
 
     @Test func aTaskWithAPullHasItsPageFirst() {
         let task = WorkTask(title: "Fix the flyout", pr: "https://github.com/elastic/kibana/pull/7")
         let menu = ContextMenus.task(task)
-        #expect(menu.count == 3)
         guard case let .item(item) = menu[1] else { return #expect(Bool(false), "no PR item") }
         #expect(item.title == "Pull request")
         #expect(item.command.name == "overlay.item")
+    }
+
+    @Test func sidebarMenuOffersNewScratchAndNewTask() {
+        let titles = items(ContextMenus.sidebar()).map(\.title)
+        #expect(titles == ["New scratch chat", "New task…"])
     }
 
     @Test func statusListsEveryStatusInSidebarOrder() {
