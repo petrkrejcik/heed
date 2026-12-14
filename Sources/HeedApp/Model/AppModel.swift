@@ -2615,7 +2615,7 @@ final class AppModel {
             let failedBefore = pullDetails[ref.description]?.failingChecks.map(\.name) ?? []
             commit(.pullDetailFetched(detail))
             if !detail.baseBranch.isEmpty {
-                refreshDiffTabsForPull(ref, baseBranch: detail.baseBranch)
+                refreshDiffTabsForPull(ref, baseBranch: detail.baseBranch, baseSHA: detail.baseSHA)
             }
             let fixed = failedBefore.filter { name in
                 !detail.failingChecks.contains { $0.name == name } && !detail.checks.pendingNames.contains(name)
@@ -2927,12 +2927,15 @@ final class AppModel {
         let owner = currentDomain.task(ofPane: paneID).flatMap { task($0) }
         let pull = owner?.pull
         let detail = pull.flatMap { pullDetails[$0.description] }
-        if !isFixture, let pull, detail == nil { fetchDetail(pull) }
+        if !isFixture, let pull, detail == nil || detail?.baseSHA == nil { fetchDetail(pull) }
         let override = review.baseOverride
         let pullBase = detail?.baseBranch
+        let pullBaseSHA = detail?.baseSHA
         let pullNumber = pull?.number
         if isFixture {
-            let base = DiffBase.resolve(override: override, pullBase: pullBase, pullNumber: pullNumber)
+            let base = DiffBase.resolve(
+                override: override, pullBase: pullBase, pullNumber: pullNumber, pullBaseSHA: pullBaseSHA
+            )
             review.apply(DiffSnapshot(
                 scope: scope, files: Fixtures.diff, commits: Fixtures.diffCommits, mergeBase: Fixtures.diffMergeBase,
                 base: base
@@ -2949,7 +2952,11 @@ final class AppModel {
             let upstream: String? = (override == nil && (pullBase?.isEmpty ?? true))
                 ? await Git.upstreamBase(at: directory) : nil
             let base = DiffBase.resolve(
-                override: override, pullBase: pullBase, pullNumber: pullNumber, upstreamBase: upstream
+                override: override,
+                pullBase: pullBase,
+                pullNumber: pullNumber,
+                pullBaseSHA: pullBaseSHA,
+                upstreamBase: upstream
             )
             let snapshot = try? await Git.snapshot(at: directory, scope: scope, base: base, repo: Kibana.repo)
             guard !Task.isCancelled, var review = diffReviews[paneID] else { return }
@@ -2966,9 +2973,11 @@ final class AppModel {
         }
     }
 
-    /// Reloads any open Diff tab belonging to `ref` whose auto-detected base branch differs from the PR's target.
-    private func refreshDiffTabsForPull(_ ref: PullRef, baseBranch: String) {
-        for (paneID, review) in diffReviews where review.baseOverride == nil && review.base.branch != baseBranch {
+    /// Reloads any open Diff tab belonging to `ref` whose auto-detected base branch or PR base SHA changed.
+    private func refreshDiffTabsForPull(_ ref: PullRef, baseBranch: String, baseSHA: String?) {
+        for (paneID, review) in diffReviews
+            where review.baseOverride == nil && (review.base.branch != baseBranch || review.base.baseSHA != baseSHA)
+        {
             guard let taskID = currentDomain.task(ofPane: paneID), task(taskID)?.pull == ref else { continue }
             loadDiffTab(paneID)
         }

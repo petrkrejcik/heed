@@ -160,7 +160,7 @@ public enum GitHub {
     static let pullDetailQuery = """
     query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) {
       pullRequest(number: $number) {
-      number title body author { login } baseRefName headRefName additions deletions
+      number title body author { login } baseRefName baseRefOid headRefName additions deletions
       state isDraft mergeable mergeStateStatus reviewDecision
       commits(last: 1) { totalCount nodes { commit { oid statusCheckRollup { contexts(first: 100) { nodes {
         __typename ... on CheckRun { name status conclusion startedAt title summary detailsUrl
@@ -451,6 +451,7 @@ public enum GitHub {
             reviews: reviews, threads: threads, failingChecks: failing, checks: checkSummary(contexts), closes: closes,
             fetchedAt: now
         )
+        detail.baseSHA = node["baseRefOid"] as? String
         detail.state = node["state"] as? String
         detail.isDraft = node["isDraft"] as? Bool
         detail.mergeable = node["mergeable"] as? String

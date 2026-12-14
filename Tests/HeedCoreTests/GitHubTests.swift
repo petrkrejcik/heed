@@ -140,7 +140,7 @@ struct PullDetailTests {
     @Test func parsesPullDetail() {
         let json = """
         {"data":{"repository":{"pullRequest":{"number":2841,"title":"Fix","body":"Closes #2830","author":{"login":"you"},
-          "baseRefName":"main","headRefName":"fix","additions":82,"deletions":4,
+          "baseRefName":"main","baseRefOid":"de55014d0810","headRefName":"fix","additions":82,"deletions":4,
           "commits":{"totalCount":3,"nodes":[{"commit":{"oid":"abc","statusCheckRollup":{"contexts":{"nodes":[
             {"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"FAILURE","title":"docs/redirects.md:41 line too long\\nmore","summary":null,"detailsUrl":"u"}]}}}}]},
           "reviews":{"nodes":[{"author":{"login":"rev"},"state":"CHANGES_REQUESTED"},{"author":{"login":"rev"},"state":"APPROVED"}]},
@@ -150,6 +150,7 @@ struct PullDetailTests {
         """
         let detail = GitHub.parsePullDetail(Data(json.utf8), ref: ref, now: Date())
         #expect(detail?.headSHA == "abc")
+        #expect(detail?.baseSHA == "de55014d0810")
         #expect(detail?.failingChecks.first?.summary == "docs/redirects.md:41 line too long")
         #expect(detail?.threads.first?.diff.count == 6)
         #expect(detail?.threads.first?.replies == 1)

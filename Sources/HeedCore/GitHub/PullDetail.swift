@@ -8,6 +8,10 @@ public struct PullDetail: Hashable, Sendable, Codable {
     public var body: String
     public var author: String?
     public var baseBranch: String
+    /// GitHub's `baseRefOid`: the base commit SHA the PR is compared against on GitHub. Optional for backward
+    /// compatibility with older cached details; lets the Diff tab compute the exact PR merge-base even when local
+    /// `origin/<base>` is stale.
+    public var baseSHA: String?
     public var headBranch: String
     public var additions: Int
     public var deletions: Int

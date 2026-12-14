@@ -227,10 +227,14 @@ public struct DiffBase: Hashable, Sendable {
 
     public let branch: String
     public let source: Source
+    /// Optional commit SHA from GitHub's PR (`baseRefOid`). Used to find the exact PR merge-base even when local
+    /// `origin/<branch>` hasn't been fetched recently.
+    public let baseSHA: String?
 
-    public init(branch: String, source: Source) {
+    public init(branch: String, source: Source, baseSHA: String? = nil) {
         self.branch = branch
         self.source = source
+        self.baseSHA = baseSHA.flatMap(Self.cleaned)
     }
 
     public static let main = DiffBase(branch: "main", source: .fallback)
@@ -240,11 +244,12 @@ public struct DiffBase: Hashable, Sendable {
         override: String? = nil,
         pullBase: String? = nil,
         pullNumber: Int? = nil,
+        pullBaseSHA: String? = nil,
         upstreamBase: String? = nil
     ) -> DiffBase {
         if let custom = cleaned(override) { return DiffBase(branch: custom, source: .custom) }
         if let pr = cleaned(pullBase) {
-            return DiffBase(branch: pr, source: pullNumber.map(Source.pull) ?? .fallback)
+            return DiffBase(branch: pr, source: pullNumber.map(Source.pull) ?? .fallback, baseSHA: pullBaseSHA)
         }
         if let upstream = cleaned(upstreamBase) { return DiffBase(branch: upstream, source: .upstream) }
         return .main
@@ -340,7 +345,7 @@ public extension Git {
         base: DiffBase,
         repo: Repo?
     ) async throws -> DiffSnapshot {
-        let mergeBase = try await mergeBase(at: path, base: base.branch)
+        let mergeBase = try await mergeBase(at: path, base: base)
         async let text = ProcessRunner.output(
             "git", ["-C", path] + scope.gitArguments(mergeBase: mergeBase), timeout: .seconds(30)
         )
@@ -354,7 +359,7 @@ public extension Git {
                 "git", ["-C", path, "ls-files", "--others", "--exclude-standard", "-z"], timeout: .seconds(15)
             )
             : ""
-        async let commits = (try? Git.commits(at: path, base: base.branch)) ?? []
+        async let commits = (try? Git.commits(at: path, since: mergeBase)) ?? []
         let staged = await Set(((try? stagedNames) ?? "").split(separator: "\n").map(String.init))
         var files = try await DiffParser.parse(text, repo: repo, staged: staged)
         let untracked = await ((try? untrackedNames) ?? "").split(separator: "\0").map(String.init)
@@ -442,6 +447,10 @@ public extension Git {
     /// Commits on the branch since it left `base`, newest first.
     static func commits(at path: String, base: String) async throws -> [CommitSummary] {
         let since = try await mergeBase(at: path, base: base)
+        return try await commits(at: path, since: since)
+    }
+
+    static func commits(at path: String, since: String) async throws -> [CommitSummary] {
         let log = try await ProcessRunner.output(
             "git", ["-C", path, "log", "--format=%h%x09%s", "\(since)..HEAD"], timeout: .seconds(15)
         )
@@ -452,16 +461,53 @@ public extension Git {
         }
     }
 
+    /// Resolves the merge-base between `HEAD` and `base`. When `base` carries GitHub's PR `baseRefOid` (`baseSHA`),
+    /// compares that merge-base with the local `origin/<branch>` / `<branch>` merge-base and picks whichever is more
+    /// recent (a descendant of the other). This avoids showing unrelated commits merged to `main` when local
+    /// `origin/main` hasn't been fetched yet, while still honoring a newer local `origin/main` when present.
+    internal static func mergeBase(at path: String, base: DiffBase) async throws -> String {
+        let branchMB = await localMergeBase(at: path, candidates: ["origin/\(base.branch)", base.branch])
+        let shaMB: String? = if let sha = base.baseSHA {
+            await localMergeBase(at: path, candidates: [sha])
+        } else {
+            nil
+        }
+        switch (branchMB, shaMB) {
+        case let (b?, s?) where b != s:
+            return await isAncestor(b, of: s, at: path) ? s : b
+        case let (b?, _):
+            return b
+        case let (nil, s?):
+            return s
+        case (nil, nil):
+            return "HEAD"
+        }
+    }
+
     internal static func mergeBase(at path: String, base: String) async throws -> String {
-        for candidate in ["origin/\(base)", base] {
+        try await mergeBase(at: path, base: DiffBase(branch: base, source: .fallback))
+    }
+
+    private static func localMergeBase(at path: String, candidates: [String]) async -> String? {
+        for candidate in candidates {
             if let sha = try? await ProcessRunner.output(
                 "git",
                 ["-C", path, "merge-base", "HEAD", candidate],
                 timeout: .seconds(10)
             ) {
-                return sha.trimmingCharacters(in: .whitespacesAndNewlines)
+                let trimmed = sha.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { return trimmed }
             }
         }
-        return "HEAD"
+        return nil
+    }
+
+    private static func isAncestor(_ ancestor: String, of descendant: String, at path: String) async -> Bool {
+        let result = try? await ProcessRunner.run(
+            "git",
+            ["-C", path, "merge-base", "--is-ancestor", ancestor, descendant],
+            timeout: .seconds(10)
+        )
+        return result?.succeeded == true
     }
 }

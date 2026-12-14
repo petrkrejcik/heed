@@ -303,4 +303,60 @@ struct DiffBaseTests {
         #expect(picker.handle(KeyStroke("j", .control)) == .handled)
         #expect(picker.handle(.escape) == .cancel)
     }
+
+    @Test func mergeBaseUsesPRBaseSHAWhenLocalMainIsStale() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("heed-diff-sha-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        func git(_ args: String...) async throws -> String {
+            try await ProcessRunner.output("git", ["-C", dir.path] + args, timeout: .seconds(10))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        _ = try await git("init", "-b", "main")
+        _ = try await git("config", "user.email", "test@example.com")
+        _ = try await git("config", "user.name", "Test")
+
+        // Stale local main commit C0.
+        try "v0\n".write(to: dir.appendingPathComponent("base.txt"), atomically: true, encoding: .utf8)
+        _ = try await git("add", "base.txt")
+        _ = try await git("commit", "-m", "initial")
+
+        // Simulate PR branch based on a newer upstream main commit C1 (not yet fetched into local main).
+        _ = try await git("checkout", "-b", "pr-branch")
+        try "unrelated\n".write(to: dir.appendingPathComponent("netskope.md"), atomically: true, encoding: .utf8)
+        _ = try await git("add", "netskope.md")
+        _ = try await git("commit", "-m", "unrelated upstream PR")
+        let prBaseSHA = try await git("rev-parse", "HEAD")
+
+        try "feature\n".write(to: dir.appendingPathComponent("feature.ts"), atomically: true, encoding: .utf8)
+        _ = try await git("add", "feature.ts")
+        _ = try await git("commit", "-m", "PR change")
+
+        // Without baseSHA, stale local main includes the unrelated netskope.md file.
+        let stale = try await Git.snapshot(
+            at: dir.path, scope: .all, base: DiffBase(branch: "main", source: .fallback), repo: nil
+        )
+        #expect(stale.files.map(\.path) == ["feature.ts", "netskope.md"])
+
+        // With PR baseSHA, only the PR's actual file and commit appear.
+        let exact = try await Git.snapshot(
+            at: dir.path,
+            scope: .all,
+            base: DiffBase(branch: "main", source: .pull(310_676), baseSHA: prBaseSHA),
+            repo: nil
+        )
+        #expect(exact.files.map(\.path) == ["feature.ts"])
+        #expect(exact.commits.map(\.subject) == ["PR change"])
+
+        // Unknown baseSHA falls back cleanly to local main.
+        let fallback = try await Git.snapshot(
+            at: dir.path,
+            scope: .all,
+            base: DiffBase(branch: "main", source: .pull(310_676), baseSHA: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef"),
+            repo: nil
+        )
+        #expect(fallback.files.map(\.path) == ["feature.ts", "netskope.md"])
+    }
 }
