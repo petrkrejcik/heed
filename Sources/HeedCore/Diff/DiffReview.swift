@@ -305,3 +305,34 @@ public struct DiffBasePicker: Equatable, Sendable {
         cursor = count > 0 ? max(0, min(cursor, count - 1)) : 0
     }
 }
+
+public extension DiffReview {
+    /// Allowed dragged widths for the Diff tab's file tree sidebar.
+    static let fileListWidths: ClosedRange<Double> = 140 ... 640
+    /// Allowed dragged widths for the Files tab's tree sidebar.
+    static let filesTreeWidths: ClosedRange<Double> = 160 ... 640
+
+    /// Maximum width the file tree sidebar may take in a pane of `paneWidth` while keeping `minContent` for the editor.
+    static func fileListCeiling(
+        paneWidth: Double,
+        limits: ClosedRange<Double> = fileListWidths,
+        minContent: Double = 180
+    ) -> Double {
+        max(limits.lowerBound, min(limits.upperBound, paneWidth - minContent))
+    }
+
+    /// Resolves the visible width of a tab's file tree sidebar for a pane of `paneWidth`:
+    /// uses the user's dragged width when set, otherwise `30%` of the pane (up to `defaultMax`),
+    /// always clamped to `limits` and leaving at least `minContent` points for the editor.
+    static func fileListWidth(
+        stored: Double?,
+        paneWidth: Double,
+        limits: ClosedRange<Double> = fileListWidths,
+        defaultMax: Double = 300,
+        minContent: Double = 180
+    ) -> Double {
+        let preferred = stored ?? min(defaultMax, max(limits.lowerBound, paneWidth * 0.3))
+        let ceiling = fileListCeiling(paneWidth: paneWidth, limits: limits, minContent: minContent)
+        return min(ceiling, max(limits.lowerBound, preferred))
+    }
+}

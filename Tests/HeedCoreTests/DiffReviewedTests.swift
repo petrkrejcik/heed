@@ -149,4 +149,20 @@ struct DiffReviewedTests {
         }
         #expect(folderCommands == ["diff.reviewed.folder", "diff.tests.toggle", "diff.reviewed.hide"])
     }
+
+    @Test func fileListSidebarWidthUsesDefaultAndRespectsStoredAndCeiling() {
+        // Default before dragging: 30% clamped to 140...300.
+        #expect(DiffReview.fileListWidth(stored: nil, paneWidth: 1200) == 300)
+        #expect(DiffReview.fileListWidth(stored: nil, paneWidth: 700) == 210)
+        #expect(DiffReview.fileListWidth(stored: nil, paneWidth: 400) == 140)
+
+        // Stored user drag width is respected up to 640 on wide panes.
+        #expect(DiffReview.fileListWidth(stored: 420, paneWidth: 1200) == 420)
+        #expect(DiffReview.fileListWidth(stored: 900, paneWidth: 1200) == 640)
+        #expect(DiffReview.fileListWidth(stored: 50, paneWidth: 1200) == 140)
+
+        // On narrow panes, leaves at least 180pt for the diff editor without overwriting stored width.
+        #expect(DiffReview.fileListWidth(stored: 420, paneWidth: 500) == 320)
+        #expect(DiffReview.fileListWidth(stored: 420, paneWidth: 260) == 140)
+    }
 }

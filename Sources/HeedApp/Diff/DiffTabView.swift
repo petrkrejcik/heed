@@ -13,9 +13,16 @@ struct DiffTabView: View {
         VStack(spacing: 0) {
             DiffToolbar(pane: pane, review: review)
             GeometryReader { geometry in
+                let width = DiffReview.fileListWidth(stored: model.diffFilesWidth, paneWidth: geometry.size.width)
+                let ceiling = DiffReview.fileListCeiling(paneWidth: geometry.size.width)
                 HStack(spacing: 0) {
-                    DiffFileList(pane: pane, review: review)
-                        .frame(width: min(300, max(140, geometry.size.width * 0.3)))
+                    DiffFileList(pane: pane, review: review, width: width)
+                        .frame(width: width)
+                        .overlay(alignment: .trailing) {
+                            ColumnEdge(width: width) { model.resizeDiffFiles(to: min($0, ceiling), done: $1) }
+                                .offset(x: 3)
+                        }
+                        .zIndex(1)
                         .shotRegion(.diffFiles)
                     DiffFileView(pane: pane, review: review)
                 }
@@ -164,6 +171,7 @@ private struct DiffFileList: View {
     @Environment(AppModel.self) private var model
     let pane: PaneSpec
     let review: DiffReview
+    let width: CGFloat
 
     var body: some View {
         let reviewed = model.reviewedFiles(forPane: pane.id)
@@ -227,6 +235,7 @@ private struct DiffFileList: View {
                     }
                 }
                 .padding(.bottom, 8)
+                .frame(width: width, alignment: .leading)
             }
             Spacer(minLength: 0)
             HStack(spacing: 12) {
@@ -401,8 +410,9 @@ private struct DiffTreeRow: View {
         .opacity(reviewStatus == .reviewed ? 0.5 : 1)
         .font(Theme.mono(11.5))
         .padding(.leading, 12 + CGFloat(row.depth) * 12)
-        .padding(.trailing, 10)
-        .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
+        .padding(.trailing, 12)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 22, alignment: .leading)
+        .clipped()
         .background(selected ? Theme.selected : .clear)
     }
 

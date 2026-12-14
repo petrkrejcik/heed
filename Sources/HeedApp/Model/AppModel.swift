@@ -296,6 +296,9 @@ final class AppModel {
     static let inspectorWidths: ClosedRange<Double> = 240 ... 600
     private(set) var sidebarWidth = UserDefaults.standard.object(forKey: "sidebarWidth") as? Double ?? 330
     private(set) var inspectorWidth = UserDefaults.standard.object(forKey: "inspectorWidth") as? Double ?? 320
+    /// Width of the Diff and Files tabs' file-tree sidebars; `nil` until dragged, then kept in UserDefaults.
+    private(set) var diffFilesWidth = UserDefaults.standard.object(forKey: "diffFilesWidth") as? Double
+    private(set) var filesTreeWidth = UserDefaults.standard.object(forKey: "filesTreeWidth") as? Double
 
     private(set) var commandText = ""
     private(set) var flash: String?
@@ -330,6 +333,8 @@ final class AppModel {
             sidebarCollapsed = false
             sidebarWidth = 330
             inspectorWidth = 320
+            diffFilesWidth = nil
+            filesTreeWidth = nil
             diffSplit = true
             diffHideTests = false
             colorTheme = ProcessInfo.processInfo.environment["HEED_THEME"].flatMap(ColorTheme.init) ?? .default
@@ -4734,6 +4739,18 @@ final class AppModel {
     func resizeInspector(to width: Double, done: Bool) {
         inspectorWidth = min(max(width, Self.inspectorWidths.lowerBound), Self.inspectorWidths.upperBound)
         if done, !isFixture { UserDefaults.standard.set(inspectorWidth, forKey: "inspectorWidth") }
+    }
+
+    func resizeDiffFiles(to width: Double, done: Bool) {
+        let clamped = min(max(width, DiffReview.fileListWidths.lowerBound), DiffReview.fileListWidths.upperBound)
+        diffFilesWidth = clamped
+        if done, !isFixture { UserDefaults.standard.set(clamped, forKey: "diffFilesWidth") }
+    }
+
+    func resizeFilesTree(to width: Double, done: Bool) {
+        let clamped = min(max(width, DiffReview.filesTreeWidths.lowerBound), DiffReview.filesTreeWidths.upperBound)
+        filesTreeWidth = clamped
+        if done, !isFixture { UserDefaults.standard.set(clamped, forKey: "filesTreeWidth") }
     }
 
     /// A divider between panes of the task on screen let go at `ratio`.

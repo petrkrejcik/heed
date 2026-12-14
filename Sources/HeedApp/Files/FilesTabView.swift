@@ -13,9 +13,23 @@ struct FilesTabView: View {
         VStack(spacing: 0) {
             FilesToolbar(pane: pane, browser: browser)
             GeometryReader { geometry in
+                let width = DiffReview.fileListWidth(
+                    stored: model.filesTreeWidth,
+                    paneWidth: geometry.size.width,
+                    limits: DiffReview.filesTreeWidths,
+                    defaultMax: 320
+                )
+                let ceiling = DiffReview.fileListCeiling(
+                    paneWidth: geometry.size.width, limits: DiffReview.filesTreeWidths
+                )
                 HStack(spacing: 0) {
                     FilesSide(pane: pane, browser: browser)
-                        .frame(width: min(320, max(160, geometry.size.width * 0.3)))
+                        .frame(width: width)
+                        .overlay(alignment: .trailing) {
+                            ColumnEdge(width: width) { model.resizeFilesTree(to: min($0, ceiling), done: $1) }
+                                .offset(x: 3)
+                        }
+                        .zIndex(1)
                         .shotRegion(.filesTree)
                     FileView(pane: pane, browser: browser)
                 }
