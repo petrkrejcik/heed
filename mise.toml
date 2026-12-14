@@ -41,8 +41,12 @@ description = "Check formatting and lint"
 run = ["swiftformat Sources Tests Package.swift --lint", "swiftlint lint --quiet Sources Tests"]
 
 [tasks.bundle]
-description = "Release build, ad-hoc signed build/Heed.app"
+description = "Release build, signed build/Heed.app (local cert if set up, else ad-hoc)"
 run = ["swift build -c release", "scripts/bundle.sh release"]
+
+[tasks.signing]
+description = "Create and trust the local self-signed code-signing cert (one-time) so macOS keeps permissions across rebuilds"
+run = "scripts/setup-signing.sh"
 
 [tasks.docs]
 description = "Build the docs as CI does (docs-builder + landing page) and serve them on :4000 (-- --noserve to only build)"
