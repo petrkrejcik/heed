@@ -33,6 +33,10 @@ public struct DiffReview: Hashable, Sendable {
     public private(set) var files: [FileDiff] = []
     public private(set) var commits: [CommitSummary] = []
     public private(set) var mergeBase = "HEAD"
+    /// The base branch `All` and `Committed` were diffed against.
+    public private(set) var base: DiffBase = .main
+    /// Explicit base branch override for this tab; nil resolves automatically (PR base → git upstream → `main`).
+    public var baseOverride: String?
     /// The file shown, by path.
     public private(set) var selected: String?
     /// Folders closed in the tree, by folder path.
@@ -59,6 +63,7 @@ public struct DiffReview: Hashable, Sendable {
         files = DiffTree(snapshot.files).files
         commits = snapshot.commits
         mergeBase = snapshot.mergeBase
+        base = snapshot.base
         let keep = selected.flatMap { path in files.contains { $0.path == path } ? path : nil }
         select(keep ?? files.first?.path)
     }
@@ -109,5 +114,129 @@ public struct DiffReview: Hashable, Sendable {
         guard let file = selectedFile else { return nil }
         if let cursor, cursor.path == file.path { return (file.path, max(cursor.line, 1)) }
         return (file.path, max(file.hunks.first?.newStart ?? 1, 1))
+    }
+}
+
+/// `b` / `:diff.base`: fuzzy picker for the Diff tab's base branch.
+public struct DiffBasePicker: Equatable, Sendable {
+    public struct Choice: Equatable, Sendable, Identifiable {
+        public var id: String { branch ?? "__auto__" }
+        /// Nil resets to automatic base detection (PR base → git upstream → `main`).
+        public let branch: String?
+        public let label: String
+        public let detail: String?
+
+        public init(branch: String?, label: String, detail: String? = nil) {
+            self.branch = branch
+            self.label = label
+            self.detail = detail
+        }
+    }
+
+    public enum Outcome: Equatable, Sendable {
+        case handled
+        case pick(String?)
+        case cancel
+    }
+
+    public let paneID: String
+    public let current: DiffBase
+    public let hasOverride: Bool
+    public let autoBase: String
+    public private(set) var branches: [String]
+    public private(set) var loading: Bool
+    public private(set) var query: String
+    public private(set) var cursor: Int
+
+    public init(
+        paneID: String, current: DiffBase, hasOverride: Bool, autoBase: String, branches: [String] = [],
+        loading: Bool = false
+    ) {
+        self.paneID = paneID
+        self.current = current
+        self.hasOverride = hasOverride
+        self.autoBase = autoBase
+        self.branches = branches
+        self.loading = loading
+        query = ""
+        cursor = 0
+    }
+
+    public mutating func setBranches(_ branches: [String]) {
+        self.branches = branches
+        loading = false
+        clampCursor()
+    }
+
+    public var rows: [Choice] {
+        var base: [Choice] = []
+        if hasOverride {
+            base.append(Choice(branch: nil, label: "Auto (\(autoBase))", detail: "follow PR / upstream"))
+        }
+        base += branches.map { branch in
+            let detail: String? = branch == current.branch ? "current" : (branch == autoBase ? "auto" : nil)
+            return Choice(branch: branch, label: branch, detail: detail)
+        }
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return base }
+        var ranked: [(choice: Choice, score: Double, index: Int)] = []
+        for (index, choice) in base.enumerated() {
+            var totalScore: Double = 0
+            var matched = true
+            for word in words {
+                let s = FuzzyMatcher.score(query: word, text: choice.label)
+                if s <= 0 {
+                    matched = false
+                    break
+                }
+                totalScore += s
+            }
+            if matched { ranked.append((choice, totalScore, index)) }
+        }
+        return ranked.sorted {
+            $0.score != $1.score ? $0.score > $1.score : $0.index < $1.index
+        }.map(\.choice)
+    }
+
+    public mutating func handle(_ stroke: KeyStroke) -> Outcome {
+        switch stroke {
+        case .escape, KeyStroke("q", .control):
+            return .cancel
+        case KeyStroke("n", .control), KeyStroke("j", .control), KeyStroke("Down"):
+            moveCursor(by: 1)
+        case KeyStroke("p", .control), KeyStroke("k", .control), KeyStroke("Up"):
+            moveCursor(by: -1)
+        case KeyStroke("CR"):
+            let list = rows
+            if list.indices.contains(cursor) { return .pick(list[cursor].branch) }
+            let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            return typed.isEmpty ? .cancel : .pick(typed)
+        case KeyStroke("u", .control):
+            query = ""
+            clampCursor()
+        case KeyStroke("w", .control):
+            query = FilterQuery.droppingLastWord(query)
+            clampCursor()
+        case KeyStroke("BS"):
+            if !query.isEmpty { query.removeLast() }
+            clampCursor()
+        default:
+            if !stroke.isNamed, stroke.modifiers.isEmpty {
+                query += stroke.key
+                clampCursor()
+            }
+        }
+        return .handled
+    }
+
+    private mutating func moveCursor(by delta: Int) {
+        let count = rows.count
+        guard count > 0 else { return }
+        cursor = max(0, min(cursor + delta, count - 1))
+    }
+
+    private mutating func clampCursor() {
+        let count = rows.count
+        cursor = count > 0 ? max(0, min(cursor, count - 1)) : 0
     }
 }

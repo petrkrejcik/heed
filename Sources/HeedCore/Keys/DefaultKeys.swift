@@ -85,7 +85,8 @@ public enum DefaultKeys {
             ("n", "diff.hunk.next"), ("N", "diff.hunk.prev"), ("]f", "diff.file.next"), ("[f", "diff.file.prev"),
             ("j", "diff.file.next"), ("k", "diff.file.prev"), ("<Down>", "diff.file.next"), ("<Up>", "diff.file.prev"),
             ("<C-d>", "diff.page.down"), ("<C-u>", "diff.page.up"),
-            ("<Tab>", "diff.scope.next"), ("<S-Tab>", "diff.scope.prev"), ("c", "diff.commit"), ("t", "diff.split"),
+            ("<Tab>", "diff.scope.next"), ("<S-Tab>", "diff.scope.prev"), ("c", "diff.commit"), ("b", "diff.base"),
+            ("t", "diff.split"),
             ("a", "diff.ask"), ("y", "diff.copy"), ("e", "diff.edit"), ("r", "diff.refresh"),
         ],
         /// A focused Files tab (NORMAL only: files are read only). `h` / `l` fold and open here; `⌃w h` / `⌃w l` still

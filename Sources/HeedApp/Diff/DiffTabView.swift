@@ -46,6 +46,7 @@ private struct DiffToolbar: View {
                     if case let .commit(sha) = review.scope { Segment(sha, on: true) {} }
                 }
                 keys("diff.scope.next")
+                if showsBase { baseButton }
                 if let commit = model.keyLabel(for: "diff.commit") {
                     KeyCap(text: commit)
                     Text("commit").foregroundStyle(Theme.fg3)
@@ -65,6 +66,7 @@ private struct DiffToolbar: View {
                     }
                 }
                 keys("diff.scope.next")
+                if showsBase { baseButton }
                 Spacer(minLength: 8)
                 Segments {
                     Segment(model.diffSplit ? "Side by side" : "Unified", on: true) {
@@ -81,6 +83,39 @@ private struct DiffToolbar: View {
         .clipped()
         .background(Theme.paneHeader)
         .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
+    }
+
+    private var showsBase: Bool {
+        review.scope == .all || review.scope == .committed
+    }
+
+    private var baseButton: some View {
+        let nonMain = review.base.branch != "main" || review.base.source == .custom
+        return HStack(spacing: 5) {
+            Button { model.openDiffBasePicker(paneID: pane.id) } label: {
+                HStack(spacing: 4) {
+                    Text("vs").foregroundStyle(Theme.fg3).fixedSize()
+                    Text(review.base.branch)
+                        .font(Theme.mono(11, weight: nonMain ? .semibold : .regular))
+                        .foregroundStyle(nonMain ? Theme.ask : Theme.fg2)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(nonMain ? Theme.ask.opacity(0.12) : Theme.bg3))
+                .overlay(Capsule().strokeBorder(nonMain ? Theme.ask.opacity(0.45) : Theme.line))
+            }
+            .buttonStyle(.plain)
+            .pointerStyle(.link)
+            .help(
+                "Base branch: \(review.base.branch) (\(review.base.sourceDescription)). "
+                    + "Click or press \(model.keyText(for: "diff.base")) to change."
+            )
+            keys("diff.base")
+        }
+        .frame(maxWidth: 220, alignment: .leading)
+        .layoutPriority(-1)
     }
 
     @ViewBuilder private func keys(_ command: String) -> some View {

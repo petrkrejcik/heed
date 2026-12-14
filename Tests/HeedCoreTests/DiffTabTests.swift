@@ -173,6 +173,7 @@ struct DiffKeyTests {
         #expect(run(&engine, "<Tab>") == ["diff.scope.next"])
         #expect(run(&engine, "<S-Tab>") == ["diff.scope.prev"])
         #expect(run(&engine, "c") == ["diff.commit"])
+        #expect(run(&engine, "b") == ["diff.base"])
         #expect(run(&engine, "t") == ["diff.split"])
         #expect(run(&engine, "a") == ["diff.ask"])
         #expect(run(&engine, "y") == ["diff.copy"])
@@ -234,5 +235,69 @@ struct DiffLayoutTests {
         #expect(try JSONDecoder().decode(PaneSpec.self, from: Data(json.utf8)).role == .shell)
         let layout = try JSONDecoder().decode(TaskLayout.self, from: JSONEncoder().encode(agentAndWork()))
         #expect(layout.diffPane == nil)
+    }
+}
+
+struct DiffBaseTests {
+    @Test func resolvePriorityOrder() {
+        #expect(DiffBase.resolve() == .main)
+        #expect(
+            DiffBase.resolve(upstreamBase: "agent-builder/document-upload")
+                == DiffBase(branch: "agent-builder/document-upload", source: .upstream)
+        )
+        #expect(
+            DiffBase.resolve(
+                pullBase: "agent-builder/document-upload", pullNumber: 310_968, upstreamBase: "other"
+            ) == DiffBase(branch: "agent-builder/document-upload", source: .pull(310_968))
+        )
+        #expect(
+            DiffBase.resolve(
+                override: "release/9.1", pullBase: "agent-builder/document-upload", pullNumber: 310_968
+            ) == DiffBase(branch: "release/9.1", source: .custom)
+        )
+        // Whitespace-only override falls through to PR base.
+        #expect(
+            DiffBase.resolve(override: "  ", pullBase: "epic", pullNumber: 7)
+                == DiffBase(branch: "epic", source: .pull(7))
+        )
+    }
+
+    @Test func parseBranchesDeduplicatesOriginAndDropsCurrentAndHead() {
+        let output = """
+        my-feature
+        origin
+        origin/HEAD
+        origin/main
+        main
+        origin/agent-builder/document-upload
+        agent-builder/document-upload
+        release/9.1
+        """
+        let parsed = DiffBase.parseBranches(
+            output, current: "my-feature", preferred: ["agent-builder/document-upload"]
+        )
+        #expect(parsed == ["agent-builder/document-upload", "main", "release/9.1"])
+    }
+
+    @Test func pickerFiltersAndSupportsAutoReset() {
+        var picker = DiffBasePicker(
+            paneID: "p1",
+            current: DiffBase(branch: "release/9.1", source: .custom),
+            hasOverride: true,
+            autoBase: "agent-builder/document-upload",
+            branches: ["agent-builder/document-upload", "main", "release/9.1"]
+        )
+        // First row is Auto reset when override is active.
+        #expect(picker.rows.first?.branch == nil)
+        #expect(picker.rows.first?.label == "Auto (agent-builder/document-upload)")
+        #expect(picker.handle(KeyStroke("CR")) == .pick(nil))
+
+        // Typing filters choices.
+        for char in "doc" {
+            #expect(picker.handle(KeyStroke(String(char))) == .handled)
+        }
+        #expect(picker.rows.map(\.branch).contains("agent-builder/document-upload"))
+        #expect(picker.handle(KeyStroke("j", .control)) == .handled)
+        #expect(picker.handle(.escape) == .cancel)
     }
 }

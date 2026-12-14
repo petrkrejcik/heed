@@ -156,6 +156,7 @@ This page is generated from the code (`mise run shots`).
 | `diff.scope.next` | `<Tab>` (diff) | Diff tab: next scope (uncommitted, all, committed, staged, unstaged) |
 | `diff.scope.prev` | `<S-Tab>` (diff) | Diff tab: previous scope |
 | `diff.commit` | `c` (diff) | Diff tab: show one commit (cycles, newest first) |
+| `diff.base` `[branch|auto]` | `b` (diff) | Diff tab: pick the base branch for All / Committed (no arg opens picker, auto resets) |
 | `diff.split` | `t` (diff) | Diff tab: side by side / unified |
 | `diff.ask` | `a` (diff) | Diff tab: ask the agent about this line (typed into its pane, unsent) |
 | `diff.copy` | `y` (diff) | Diff tab: copy path:line |

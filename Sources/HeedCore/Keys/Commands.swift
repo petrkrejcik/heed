@@ -196,6 +196,10 @@ public enum Commands {
         ),
         .init("diff.scope.prev", "Diff tab: previous scope", .selection),
         .init("diff.commit", "Diff tab: show one commit (cycles, newest first)", .selection),
+        .init(
+            "diff.base", "Diff tab: pick the base branch for All / Committed (no arg opens picker, auto resets)",
+            .selection, arguments: "[branch|auto]"
+        ),
         .init("diff.split", "Diff tab: side by side / unified", .selection),
         .init("diff.ask", "Diff tab: ask the agent about this line (typed into its pane, unsent)", .selection),
         .init("diff.copy", "Diff tab: copy path:line", .selection),
