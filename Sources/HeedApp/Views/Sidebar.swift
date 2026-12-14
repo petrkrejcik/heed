@@ -174,8 +174,8 @@ struct TaskRow: View {
 
 /// A row's tags; nothing at all (no line, no gap) when there are none. A click on one opens it. They sit in columns,
 /// each in the same place on every row whether the task has it or not, so a note's tag is never where another row's
-/// PR is: the PR pill at the left edge, the issue, then the note's tags one under another; Kibana and the countdown at
-/// the right edge, the countdown's place kept when only Kibana shows.
+/// PR is: the PR pill at the left edge, the issue, the note icon, then the note's tags one under another; Kibana and
+/// the countdown at the right edge, the countdown's place kept when only Kibana shows.
 struct TaskTagsLine: View {
     let tags: [TaskTag]
     var colors = TagColors.none
@@ -191,11 +191,11 @@ struct TaskTagsLine: View {
                 ZStack {
                     if let issue { TagButton { open(.issue(issue)) } label: { IssueMark(ref: issue) } }
                 }
-                .frame(width: 14)
+                .frame(width: 14, height: 16)
                 if let note {
-                    if note.tags.isEmpty {
-                        TagButton { open(.note(path: note.path, tags: [])) } label: { NoteMark() }
-                    } else {
+                    TagButton { open(.note(path: note.path, tags: note.tags)) } label: { NoteMark() }
+                        .frame(width: 14, height: 16)
+                    if !note.tags.isEmpty {
                         TagButton { open(.note(path: note.path, tags: note.tags)) } label: {
                             NoteTagsMark(tags: note.tags, colors: colors)
                         }
