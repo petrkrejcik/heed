@@ -201,6 +201,18 @@ public enum Commands {
             .selection, arguments: "[branch|auto]"
         ),
         .init("diff.split", "Diff tab: side by side / unified", .selection),
+        .init(
+            "diff.reviewed.toggle",
+            "Diff tab: mark the current file reviewed / unreviewed (jumps to next unreviewed)",
+            .selection
+        ),
+        .init("diff.tests.toggle", "Diff tab: hide / show test files", .selection),
+        .init("diff.reviewed.hide", "Diff tab: hide / show reviewed files", .selection),
+        .init(
+            "diff.reviewed.folder", "Diff tab: mark every file in a folder reviewed (or unmark when all are)",
+            .selection, arguments: "<path>"
+        ),
+        .init("diff.reviewed.clear", "Diff tab: clear all reviewed marks for this task", .selection),
         .init("diff.ask", "Diff tab: ask the agent about this line (typed into its pane, unsent)", .selection),
         .init("diff.copy", "Diff tab: copy path:line", .selection),
         .init("diff.edit", "Diff tab: open the file in the Files tab, at that line", .selection),

@@ -137,6 +137,63 @@ public enum ContextMenus {
         return entries
     }
 
+    /// Right-clicking a file in the Diff tab's file tree.
+    public static func diffFile(
+        name: String, reviewed: Bool, hideTests: Bool, hideReviewed: Bool, anyReviewed: Bool
+    ) -> [MenuEntry] {
+        var entries: [MenuEntry] = [
+            .header(name),
+            .item(MenuItem(
+                reviewed ? "Mark as unreviewed" : "Mark as reviewed",
+                CommandInvocation(name: "diff.reviewed.toggle"),
+                checked: reviewed
+            )),
+            .item(MenuItem("Open file", CommandInvocation(name: "diff.edit"))),
+            .separator,
+            .item(MenuItem(
+                "Hide test files", CommandInvocation(name: "diff.tests.toggle"), checked: hideTests
+            )),
+            .item(MenuItem(
+                "Hide reviewed files", CommandInvocation(name: "diff.reviewed.hide"), checked: hideReviewed
+            )),
+        ]
+        if anyReviewed {
+            entries.append(.separator)
+            entries.append(.item(MenuItem(
+                "Clear all reviewed", CommandInvocation(name: "diff.reviewed.clear")
+            )))
+        }
+        return entries
+    }
+
+    /// Right-clicking a folder in the Diff tab's file tree.
+    public static func diffFolder(
+        path: String, label: String, allReviewed: Bool, hideTests: Bool, hideReviewed: Bool, anyReviewed: Bool
+    ) -> [MenuEntry] {
+        var entries: [MenuEntry] = [
+            .header(label),
+            .item(MenuItem(
+                allReviewed ? "Unmark folder" : "Mark folder reviewed",
+                CommandInvocation(name: "diff.reviewed.folder", arguments: [path]),
+                checked: allReviewed
+            )),
+            .separator,
+            .item(MenuItem(
+                "Hide test files", CommandInvocation(name: "diff.tests.toggle"), checked: hideTests
+            )),
+            .item(MenuItem(
+                "Hide reviewed files", CommandInvocation(name: "diff.reviewed.hide"), checked: hideReviewed
+            )),
+        ]
+        if anyReviewed {
+            entries.append(.separator)
+            entries.append(.item(MenuItem(
+                "Clear all reviewed", CommandInvocation(name: "diff.reviewed.clear")
+            )))
+        }
+        return entries
+    }
+
     /// Every status pk knows, the task's own checked. Done and Dropped ask first, hence the ellipsis.
     static func statuses(current: TaskStatus) -> [MenuEntry] {
         statusOrder.flatMap { status -> [MenuEntry] in

@@ -20,12 +20,14 @@ public struct Domain: Hashable, Sendable, Codable {
     public var tagColors: TagColors
     /// What each task's agents used, by task id: Heed's count, of which the note keeps the sum.
     public var usage: [String: TaskUsage]
+    /// Reviewed Diff tab files per task: task id → (file path → diff fingerprint when marked reviewed).
+    public var diffReviewed: [String: [String: String]]
 
     public init(
         tasks: [WorkTask] = [], layouts: [String: TaskLayout] = [:], agents: [String: AgentTab] = [:],
         github: GitHubState = GitHubState(), pullDetails: [String: PullDetail] = [:],
         collapsed: Set<TaskGroup> = TaskGroup.collapsedByDefault, tagColors: TagColors = .none,
-        usage: [String: TaskUsage] = [:]
+        usage: [String: TaskUsage] = [:], diffReviewed: [String: [String: String]] = [:]
     ) {
         self.tasks = tasks
         self.layouts = layouts
@@ -35,12 +37,13 @@ public struct Domain: Hashable, Sendable, Codable {
         self.collapsed = collapsed
         self.tagColors = tagColors
         self.usage = usage
+        self.diffReviewed = diffReviewed
     }
 
     public static let empty = Domain()
 
     enum CodingKeys: String, CodingKey {
-        case tasks, layouts, agents, github, pullDetails, collapsed, tagColors, usage
+        case tasks, layouts, agents, github, pullDetails, collapsed, tagColors, usage, diffReviewed
     }
 
     /// A cache from before sections collapsed loads with the defaults; a section name this build does not know is
@@ -57,6 +60,7 @@ public struct Domain: Hashable, Sendable, Codable {
             .map { Set($0.compactMap(TaskGroup.init(rawValue:))) } ?? TaskGroup.collapsedByDefault
         tagColors = try container.decodeIfPresent(TagColors.self, forKey: .tagColors) ?? .none
         usage = try container.decodeIfPresent([String: TaskUsage].self, forKey: .usage) ?? [:]
+        diffReviewed = try container.decodeIfPresent([String: [String: String]].self, forKey: .diffReviewed) ?? [:]
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -69,6 +73,7 @@ public struct Domain: Hashable, Sendable, Codable {
         try container.encode(collapsed.map(\.rawValue).sorted(), forKey: .collapsed)
         try container.encode(tagColors, forKey: .tagColors)
         try container.encode(usage, forKey: .usage)
+        try container.encode(diffReviewed, forKey: .diffReviewed)
     }
 
     public func task(_ id: String) -> WorkTask? { tasks.first { $0.id == id } }
@@ -100,6 +105,8 @@ public enum DomainChange: Hashable, Sendable, Codable {
     case tagColorsRead(TagColors)
     /// A task's agents' usage, all of it.
     case usageChanged(task: String, TaskUsage)
+    /// Reviewed Diff tab files for a task (path → diff fingerprint).
+    case diffReviewedChanged(task: String, [String: String])
 }
 
 public extension Domain {
@@ -118,6 +125,7 @@ public extension Domain {
             }
             layouts[id] = nil
             usage[id] = nil
+            diffReviewed[id] = nil
         case let .layoutChanged(task, layout):
             var layout = layout
             let kept = Set(layout.panes.map(\.id))
@@ -146,6 +154,8 @@ public extension Domain {
             tagColors = colors
         case let .usageChanged(task, value):
             usage[task] = value
+        case let .diffReviewedChanged(task, value):
+            diffReviewed[task] = value.isEmpty ? nil : value
         }
     }
 

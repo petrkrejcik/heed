@@ -158,6 +158,11 @@ This page is generated from the code (`mise run shots`).
 | `diff.commit` | `c` (diff) | Diff tab: show one commit (cycles, newest first) |
 | `diff.base` `[branch|auto]` | `b` (diff) | Diff tab: pick the base branch for All / Committed (no arg opens picker, auto resets) |
 | `diff.split` | `t` (diff) | Diff tab: side by side / unified |
+| `diff.reviewed.toggle` | `x` (diff) | Diff tab: mark the current file reviewed / unreviewed (jumps to next unreviewed) |
+| `diff.tests.toggle` | `T` (diff) | Diff tab: hide / show test files |
+| `diff.reviewed.hide` | `H` (diff) | Diff tab: hide / show reviewed files |
+| `diff.reviewed.folder` `<path>` |  | Diff tab: mark every file in a folder reviewed (or unmark when all are) |
+| `diff.reviewed.clear` |  | Diff tab: clear all reviewed marks for this task |
 | `diff.ask` | `a` (diff) | Diff tab: ask the agent about this line (typed into its pane, unsent) |
 | `diff.copy` | `y` (diff) | Diff tab: copy path:line |
 | `diff.edit` | `e` (diff) | Diff tab: open the file in the Files tab, at that line |

@@ -159,13 +159,19 @@ struct Segment: View {
 }
 
 /// The changed files as VS Code's source control tree: folders (a chain of single folders on one row) fold with a
-/// click; each file has its status letter, the staged dot and its added and removed lines.
+/// click; each file has a reviewed checkbox, its status letter, the staged dot and its added and removed lines.
 private struct DiffFileList: View {
     @Environment(AppModel.self) private var model
     let pane: PaneSpec
     let review: DiffReview
 
     var body: some View {
+        let reviewed = model.reviewedFiles(forPane: pane.id)
+        let hideTests = model.diffHideTests
+        let relevant = review.relevantFiles(hideTests: hideTests)
+        let reviewedCount = review.reviewedCount(reviewed: reviewed, hideTests: hideTests)
+        let testCount = review.testFileCount()
+        let visibleTree = review.visibleTree(reviewed: reviewed, hideTests: hideTests)
         VStack(alignment: .leading, spacing: 0) {
             if showsCommits {
                 header("Commits", key: model.keyLabel(for: "diff.commit"))
@@ -183,18 +189,41 @@ private struct DiffFileList: View {
                     .onTapGesture { model.setDiffScope(.commit(commit.sha), paneID: pane.id) }
                 }
             }
-            header("Files", count: review.files.count)
+            filesHeader(reviewedCount: reviewedCount, total: relevant.count)
+            if testCount > 0 || reviewedCount > 0 || hideTests || review.hideReviewed {
+                filterBar(testCount: testCount, hideTests: hideTests, reviewedCount: reviewedCount)
+            }
             ListScroll {
                 ListStack(alignment: .leading, spacing: 0) {
-                    ForEach(review.tree.rows(collapsed: review.collapsed)) { row in
-                        DiffTreeRow(row: row, selected: row.id == "file:\(review.selected ?? "")")
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                switch row.kind {
-                                case .folder: model.toggleDiffFolder(row.id, paneID: pane.id)
-                                case let .file(file): model.selectDiffFile(file.path, paneID: pane.id)
-                                }
+                    ForEach(visibleTree.rows(collapsed: review.collapsed)) { row in
+                        let reviewStatus: FileReviewStatus? = switch row.kind {
+                        case .folder: nil
+                        case let .file(file): reviewed.status(of: file)
+                        }
+                        DiffTreeRow(
+                            row: row,
+                            selected: row.id == "file:\(review.selected ?? "")",
+                            reviewStatus: reviewStatus,
+                            toggleReviewed: { path in model.toggleDiffFileReviewed(path, paneID: pane.id) }
+                        )
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            switch row.kind {
+                            case .folder: model.toggleDiffFolder(row.id, paneID: pane.id)
+                            case let .file(file): model.selectDiffFile(file.path, paneID: pane.id)
                             }
+                        }
+                        .rightClickMenu {
+                            switch row.kind {
+                            case .folder: model.rightClickDiffFolder(paneID: pane.id)
+                            case let .file(file): model.rightClickDiffFile(file.path, paneID: pane.id)
+                            }
+                        } _: {
+                            switch row.kind {
+                            case let .folder(name, _): model.diffFolderMenu(row.id, label: name, paneID: pane.id)
+                            case let .file(file): model.diffFileMenu(file, paneID: pane.id)
+                            }
+                        }
                     }
                 }
                 .padding(.bottom, 8)
@@ -229,6 +258,84 @@ private struct DiffFileList: View {
         }
     }
 
+    private func filesHeader(reviewedCount: Int, total: Int) -> some View {
+        let allDone = total > 0 && reviewedCount == total
+        return HStack(spacing: 6) {
+            SectionHeader(title: "Files")
+            if reviewedCount > 0 {
+                Text("\(reviewedCount)/\(total) reviewed")
+                    .font(Theme.mono(10.5, weight: allDone ? .semibold : .regular))
+                    .foregroundStyle(allDone ? Theme.done : Theme.fg3)
+            } else {
+                Text("\(total)").font(Theme.mono(10.5)).foregroundStyle(Theme.fg3)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 10)
+        .padding(.bottom, 6)
+    }
+
+    private func filterBar(testCount: Int, hideTests: Bool, reviewedCount: Int) -> some View {
+        let showTests = testCount > 0 || hideTests
+        let showReviewed = reviewedCount > 0 || review.hideReviewed
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                filterChips(
+                    showTests: showTests, testCount: testCount, hideTests: hideTests, showReviewed: showReviewed
+                )
+                Spacer(minLength: 0)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                filterChips(
+                    showTests: showTests, testCount: testCount, hideTests: hideTests, showReviewed: showReviewed
+                )
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+    }
+
+    @ViewBuilder
+    private func filterChips(showTests: Bool, testCount: Int, hideTests: Bool, showReviewed: Bool) -> some View {
+        if showTests {
+            filterChip(
+                label: testCount > 0 ? "Hide tests · \(testCount)" : "Hide tests",
+                on: hideTests,
+                help: "Hide test files (\(model.keyText(for: "diff.tests.toggle")))"
+            ) {
+                model.toggleDiffHideTests()
+            }
+        }
+        if showReviewed {
+            filterChip(
+                label: "Hide reviewed",
+                on: review.hideReviewed,
+                help: "Hide reviewed files (\(model.keyText(for: "diff.reviewed.hide")))"
+            ) {
+                model.toggleDiffHideReviewed(paneID: pane.id)
+            }
+        }
+    }
+
+    private func filterChip(label: String, on: Bool, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(Theme.ui(10.5, weight: on ? .semibold : .regular))
+                .foregroundStyle(on ? Theme.ask : Theme.fg2)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(on ? Theme.ask.opacity(0.14) : Theme.bg3))
+                .overlay(Capsule().strokeBorder(on ? Theme.ask.opacity(0.45) : Theme.line))
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .fixedSize()
+        .help(help)
+    }
+
     private func header(_ title: String, count: Int? = nil, key: String? = nil) -> some View {
         HStack(spacing: 6) {
             SectionHeader(title: title)
@@ -244,6 +351,8 @@ private struct DiffFileList: View {
 private struct DiffTreeRow: View {
     let row: DiffTree.Row
     let selected: Bool
+    var reviewStatus: FileReviewStatus?
+    var toggleReviewed: (String) -> Void = { _ in }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -256,6 +365,17 @@ private struct DiffTreeRow: View {
                 Text(name).foregroundStyle(Theme.fg2).lineLimit(1).truncationMode(.head)
                 Spacer(minLength: 0)
             case let .file(file):
+                let status = reviewStatus ?? .unreviewed
+                Button { toggleReviewed(file.path) } label: {
+                    Image(systemName: reviewIcon(status))
+                        .font(.system(size: 11))
+                        .foregroundStyle(reviewColor(status))
+                        .frame(width: 13, height: 14)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .pointerStyle(.link)
+                .help(reviewHelp(status))
                 Text(file.status.rawValue)
                     .font(Theme.mono(10.5, weight: .bold))
                     .foregroundStyle(statusColor(file.status))
@@ -278,11 +398,36 @@ private struct DiffTreeRow: View {
                 .fixedSize()
             }
         }
+        .opacity(reviewStatus == .reviewed ? 0.5 : 1)
         .font(Theme.mono(11.5))
         .padding(.leading, 12 + CGFloat(row.depth) * 12)
         .padding(.trailing, 10)
         .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
         .background(selected ? Theme.selected : .clear)
+    }
+
+    private func reviewIcon(_ status: FileReviewStatus) -> String {
+        switch status {
+        case .reviewed: "checkmark.square.fill"
+        case .changed: "exclamationmark.square.fill"
+        case .unreviewed: "square"
+        }
+    }
+
+    private func reviewColor(_ status: FileReviewStatus) -> Color {
+        switch status {
+        case .reviewed: Theme.done
+        case .changed: Theme.block
+        case .unreviewed: Theme.fg3.opacity(0.6)
+        }
+    }
+
+    private func reviewHelp(_ status: FileReviewStatus) -> String {
+        switch status {
+        case .reviewed: "Reviewed. Click to mark as unreviewed."
+        case .changed: "Changed since you reviewed it. Click to mark as reviewed again."
+        case .unreviewed: "Mark as reviewed (x)"
+        }
     }
 
     private func statusColor(_ status: FileDiff.Status) -> Color {
@@ -301,9 +446,14 @@ private struct DiffFileView: View {
     let review: DiffReview
 
     var body: some View {
+        let reviewed = model.reviewedFiles(forPane: pane.id)
+        let hideTests = model.diffHideTests
+        let relevant = review.relevantFiles(hideTests: hideTests)
+        let reviewedCount = review.reviewedCount(reviewed: reviewed, hideTests: hideTests)
+        let testCount = review.testFileCount()
         VStack(alignment: .leading, spacing: 0) {
             if let file = review.selectedFile {
-                header(file)
+                header(file, reviewed: reviewed, hideTests: hideTests)
                 if let contents = review.contents, contents.path == file.path {
                     if let reason = file.binary ? "Binary file" : contents.unshown {
                         message(
@@ -321,6 +471,20 @@ private struct DiffFileView: View {
                 }
             } else if review.loading || review.loadedAt == nil {
                 message("Reading the diff…")
+            } else if !review.files.isEmpty, review.hideReviewed, reviewedCount == relevant.count, !relevant.isEmpty {
+                actionMessage(
+                    "All \(relevant.count) file\(relevant.count == 1 ? "" : "s") reviewed",
+                    button: "Show reviewed"
+                ) {
+                    model.toggleDiffHideReviewed(paneID: pane.id)
+                }
+            } else if !review.files.isEmpty, hideTests, relevant.isEmpty {
+                actionMessage(
+                    "Only test files changed (\(testCount))",
+                    button: "Show test files"
+                ) {
+                    model.toggleDiffHideTests()
+                }
             } else {
                 message(
                     "No changes in \(review.scope.title.lowercased())",
@@ -333,8 +497,11 @@ private struct DiffFileView: View {
         .onTapGesture { model.clickedDiff(pane.id) }
     }
 
-    private func header(_ file: FileDiff) -> some View {
+    private func header(_ file: FileDiff, reviewed: ReviewedFiles, hideTests: Bool) -> some View {
         let folder = (file.path as NSString).deletingLastPathComponent
+        let status = reviewed.status(of: file)
+        let visible = review.visibleFiles(reviewed: reviewed, hideTests: hideTests)
+        let position = visible.firstIndex(where: { $0.path == file.path }).map { $0 + 1 } ?? 0
         return HStack(spacing: 10) {
             HStack(spacing: 0) {
                 if !folder.isEmpty { Text(folder + "/").foregroundStyle(Theme.fg3) }
@@ -343,15 +510,21 @@ private struct DiffFileView: View {
             .lineLimit(1)
             .truncationMode(.head)
             if let old = file.oldPath { Text("from \(old)").foregroundStyle(Theme.fg3).lineLimit(1) }
-            Text("+\(file.additions)").foregroundStyle(Theme.done)
-            Text("−\(file.deletions)").foregroundStyle(Theme.err)
+            Text("+\(file.additions)").foregroundStyle(Theme.done).fixedSize()
+            Text("−\(file.deletions)").foregroundStyle(Theme.err).fixedSize()
             Spacer(minLength: 8)
             if let cursor = review.cursor, cursor.path == file.path, cursor.hunks > 0 {
                 Text(cursor.hunk > 0 ? "hunk \(cursor.hunk)/\(cursor.hunks)" : "\(cursor.hunks) hunks")
                     .foregroundStyle(Theme.fg3)
+                    .fixedSize()
             }
-            if let location = review.location { Text("line \(location.line)").foregroundStyle(Theme.fg3) }
-            Text("\((review.selectedIndex ?? 0) + 1)/\(review.files.count)").foregroundStyle(Theme.fg2)
+            if let location = review.location {
+                Text("line \(location.line)").foregroundStyle(Theme.fg3).fixedSize()
+            }
+            if position > 0 {
+                Text("\(position)/\(visible.count)").foregroundStyle(Theme.fg2).fixedSize()
+            }
+            reviewedButton(file: file, status: status)
         }
         .font(Theme.mono(11.5))
         .padding(.horizontal, 14)
@@ -359,10 +532,60 @@ private struct DiffFileView: View {
         .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
     }
 
+    private func reviewedButton(file: FileDiff, status: FileReviewStatus) -> some View {
+        let tint: Color = switch status {
+        case .reviewed: Theme.done
+        case .changed: Theme.block
+        case .unreviewed: Theme.fg2
+        }
+        let icon = switch status {
+        case .reviewed: "checkmark.square.fill"
+        case .changed: "exclamationmark.square.fill"
+        case .unreviewed: "square"
+        }
+        let label = switch status {
+        case .reviewed: "Reviewed"
+        case .changed: "Changed"
+        case .unreviewed: "Reviewed"
+        }
+        return Button { model.toggleDiffFileReviewed(file.path, paneID: pane.id) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 10.5))
+                Text(label).font(Theme.ui(11, weight: status == .unreviewed ? .regular : .semibold))
+                if status == .unreviewed, let key = model.keyLabel(for: "diff.reviewed.toggle") {
+                    KeyCap(text: key)
+                }
+            }
+            .foregroundStyle(tint)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(status == .unreviewed ? Theme.bg3 : tint.opacity(0.14)))
+            .overlay(Capsule().strokeBorder(status == .unreviewed ? Theme.line : tint.opacity(0.45)))
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .fixedSize()
+        .help(status == .changed
+            ? "Changed since you reviewed it. Click or press \(model.keyText(for: "diff.reviewed.toggle")) to mark reviewed."
+            : "Mark file as reviewed (\(model.keyText(for: "diff.reviewed.toggle")))")
+    }
+
     private func message(_ text: String, detail: String? = nil) -> some View {
         VStack(spacing: 8) {
             Text(text).font(Theme.ui(13, weight: .medium)).foregroundStyle(Theme.fg2)
             if let detail { Text(detail).font(Theme.ui(11.5)).foregroundStyle(Theme.fg3) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func actionMessage(_ text: String, button: String, action: @escaping () -> Void) -> some View {
+        VStack(spacing: 10) {
+            Text(text).font(Theme.ui(13, weight: .medium)).foregroundStyle(Theme.fg2)
+            Button(button, action: action)
+                .font(Theme.ui(12, weight: .medium))
+                .foregroundStyle(Theme.ask)
+                .buttonStyle(.plain)
+                .pointerStyle(.link)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -403,6 +626,8 @@ private struct DiffFooter: View {
         HStack(spacing: 14) {
             hint("diff.hunk.next", "diff.hunk.prev", "hunk")
             hint("diff.file.next", "diff.file.prev", "file")
+            hint("diff.reviewed.toggle", nil, "reviewed")
+            hint("diff.tests.toggle", nil, "tests")
             hint("diff.ask", nil, "ask the agent")
             hint("diff.copy", nil, "copy path:line")
             hint("diff.edit", nil, "open the file")

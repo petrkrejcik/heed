@@ -78,6 +78,8 @@ final class AppModel {
     private(set) var tagColors = TagColors.none
     /// What each task's agents used, by task id (the inspector's cost line).
     private(set) var usage: [String: TaskUsage] = [:]
+    /// Reviewed Diff tab files per task: task id → (file path → diff fingerprint when marked reviewed).
+    private(set) var diffReviewed: [String: [String: String]] = [:]
     private(set) var list = TaskList([])
     private(set) var settings: WorkSettings
     private(set) var config = HeedConfig.default
@@ -265,6 +267,11 @@ final class AppModel {
         didSet { if !isFixture { UserDefaults.standard.set(diffSplit, forKey: "diffSideBySide") } }
     }
 
+    /// Hide test files in every Diff tab (`T`); remembered across sessions in UserDefaults.
+    private(set) var diffHideTests = UserDefaults.standard.bool(forKey: "diffHideTests") {
+        didSet { if !isFixture { UserDefaults.standard.set(diffHideTests, forKey: "diffHideTests") } }
+    }
+
     /// Light or dark (`theme.toggle`); a UI preference, kept in UserDefaults. A fixture takes `HEED_THEME` instead.
     private(set) var colorTheme = UserDefaults.standard.string(forKey: "colorTheme").flatMap(ColorTheme.init)
         ?? .default
@@ -324,6 +331,7 @@ final class AppModel {
             sidebarWidth = 330
             inspectorWidth = 320
             diffSplit = true
+            diffHideTests = false
             colorTheme = ProcessInfo.processInfo.environment["HEED_THEME"].flatMap(ColorTheme.init) ?? .default
             zmxHealth = ZmxHealth(path: "/opt/homebrew/bin/zmx", version: "0.8.1")
             issueInfo = Fixtures.issueInfo
@@ -981,6 +989,7 @@ final class AppModel {
         pullDetails = domain.pullDetails
         tagColors = domain.tagColors
         usage = domain.usage
+        diffReviewed = domain.diffReviewed
         cursor = min(cursor, max(list.ordered.count - 1, 0))
     }
 
@@ -1004,6 +1013,7 @@ final class AppModel {
         if after.layouts != before.layouts { layouts = after.layouts }
         if after.agents != before.agents { agents = after.agents }
         if after.usage != before.usage { usage = after.usage }
+        if after.diffReviewed != before.diffReviewed { diffReviewed = after.diffReviewed }
         if let store { Task { await store.apply(changes) } }
         if kibanaProbed { kibanaStarted(KibanaPage.started(by: changes, in: before.tasks)) }
     }
@@ -1013,7 +1023,7 @@ final class AppModel {
     var currentDomain: Domain {
         Domain(
             tasks: tasks, layouts: layouts, agents: agents, github: github, pullDetails: pullDetails,
-            collapsed: collapsed, tagColors: tagColors, usage: usage
+            collapsed: collapsed, tagColors: tagColors, usage: usage, diffReviewed: diffReviewed
         )
     }
 
@@ -1328,10 +1338,13 @@ final class AppModel {
         case "agents.stop": confirmStopAgents()
         case "diff.hunk.next", "diff.hunk.prev", "diff.file.next", "diff.file.prev", "diff.page.down",
              "diff.page.up", "diff.scope.next", "diff.scope.prev", "diff.commit", "diff.split", "diff.ask",
-             "diff.copy", "diff.edit", "diff.refresh":
+             "diff.copy", "diff.edit", "diff.refresh",
+             "diff.reviewed.toggle", "diff.tests.toggle", "diff.reviewed.hide", "diff.reviewed.clear":
             diffCommand(command.name)
         case "diff.base":
             diffBaseCommand(command.arguments)
+        case "diff.reviewed.folder":
+            diffFolderReviewedCommand(command.arguments)
         case "tab.files": showFilesTab(command.arguments.joined(separator: " "))
         case "files.pick": openFileFinder(query: command.arguments.joined(separator: " "))
         case "files.down", "files.up", "files.open", "files.fold", "files.page.down", "files.page.up", "files.top",
@@ -2919,6 +2932,7 @@ final class AppModel {
                 scope: scope, files: Fixtures.diff, commits: Fixtures.diffCommits, mergeBase: Fixtures.diffMergeBase,
                 base: base
             ))
+            review.ensureVisibleSelection(reviewed: reviewedFiles(forPane: paneID), hideTests: diffHideTests)
             review.loadedAt = Date()
             diffReviews[paneID] = review
             return loadDiffContents(paneID)
@@ -2938,6 +2952,7 @@ final class AppModel {
             review.loadedAt = Date()
             if let snapshot, snapshot.scope == review.scope {
                 review.apply(snapshot)
+                review.ensureVisibleSelection(reviewed: reviewedFiles(forPane: paneID), hideTests: diffHideTests)
             } else if snapshot == nil {
                 flash = "couldn't read the diff in \((directory as NSString).lastPathComponent)"
             }
@@ -3107,8 +3122,154 @@ final class AppModel {
         case "diff.copy": copyDiffLocation(paneID)
         case "diff.edit": openDiffFile(paneID)
         case "diff.refresh": loadDiffTab(paneID)
+        case "diff.reviewed.toggle": toggleDiffFileReviewed(nil, paneID: paneID)
+        case "diff.tests.toggle": toggleDiffHideTests()
+        case "diff.reviewed.hide": toggleDiffHideReviewed(paneID: paneID)
+        case "diff.reviewed.clear": clearDiffReviewed(paneID: paneID)
         default: break
         }
+    }
+
+    func reviewedFiles(forPane paneID: String) -> ReviewedFiles {
+        guard let taskID = currentDomain.task(ofPane: paneID) else { return ReviewedFiles() }
+        return ReviewedFiles(diffReviewed[taskID] ?? [:])
+    }
+
+    /// Toggles reviewed state on `path` (or the selected file). Marking the selected file reviewed advances to the
+    /// next unreviewed visible file automatically.
+    func toggleDiffFileReviewed(_ path: String?, paneID: String) {
+        clickedDiff(paneID)
+        guard var review = diffReviews[paneID],
+              let taskID = currentDomain.task(ofPane: paneID)
+        else { return }
+        let targetPath = path ?? review.selected
+        guard let targetPath, let file = review.files.first(where: { $0.path == targetPath }) else { return }
+        var reviewed = ReviewedFiles(diffReviewed[taskID] ?? [:])
+        let nowReviewed = reviewed.toggle(file)
+        commit(.diffReviewedChanged(task: taskID, reviewed.fingerprints))
+        let previous = review.selected
+        if nowReviewed, targetPath == review.selected {
+            if let next = review.nextUnreviewed(after: targetPath, reviewed: reviewed, hideTests: diffHideTests) {
+                review.select(next)
+                diffFocus[paneID] = .first
+            } else if review.hideReviewed {
+                review.ensureVisibleSelection(reviewed: reviewed, hideTests: diffHideTests)
+            }
+        } else if review.hideReviewed {
+            review.ensureVisibleSelection(reviewed: reviewed, hideTests: diffHideTests)
+        }
+        diffReviews[paneID] = review
+        if review.selected != previous { loadDiffContents(paneID) }
+    }
+
+    private func diffFolderReviewedCommand(_ arguments: [String]) {
+        guard let paneID = focusedDiffPane else {
+            return flash = "not on a Diff tab (\(keyText(for: "tab.diff")) opens it)"
+        }
+        let folder = arguments.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !folder.isEmpty else { return }
+        toggleDiffFolderReviewed(folder, paneID: paneID)
+    }
+
+    func toggleDiffFolderReviewed(_ folder: String, paneID: String) {
+        clickedDiff(paneID)
+        guard var review = diffReviews[paneID],
+              let taskID = currentDomain.task(ofPane: paneID)
+        else { return }
+        let filesInFolder = review.files(inFolder: folder)
+        guard !filesInFolder.isEmpty else { return }
+        var reviewed = ReviewedFiles(diffReviewed[taskID] ?? [:])
+        let allReviewed = filesInFolder.allSatisfy(reviewed.isReviewed)
+        if allReviewed {
+            reviewed.unmark(filesInFolder.map(\.path))
+        } else {
+            reviewed.markReviewed(filesInFolder)
+        }
+        commit(.diffReviewedChanged(task: taskID, reviewed.fingerprints))
+        let previous = review.selected
+        if !allReviewed, let selected = review.selected, filesInFolder.contains(where: { $0.path == selected }) {
+            if let next = review.nextUnreviewed(after: selected, reviewed: reviewed, hideTests: diffHideTests) {
+                review.select(next)
+                diffFocus[paneID] = .first
+            } else if review.hideReviewed {
+                review.ensureVisibleSelection(reviewed: reviewed, hideTests: diffHideTests)
+            }
+        } else {
+            review.ensureVisibleSelection(reviewed: reviewed, hideTests: diffHideTests)
+        }
+        diffReviews[paneID] = review
+        if review.selected != previous { loadDiffContents(paneID) }
+    }
+
+    func toggleDiffHideTests() {
+        diffHideTests.toggle()
+        for (paneID, var review) in diffReviews {
+            let previous = review.selected
+            review.ensureVisibleSelection(reviewed: reviewedFiles(forPane: paneID), hideTests: diffHideTests)
+            diffReviews[paneID] = review
+            if review.selected != previous { loadDiffContents(paneID) }
+        }
+    }
+
+    func toggleDiffHideReviewed(paneID: String) {
+        clickedDiff(paneID)
+        guard var review = diffReviews[paneID] else { return }
+        let previous = review.selected
+        review.hideReviewed.toggle()
+        review.ensureVisibleSelection(reviewed: reviewedFiles(forPane: paneID), hideTests: diffHideTests)
+        diffReviews[paneID] = review
+        if review.selected != previous { loadDiffContents(paneID) }
+    }
+
+    func clearDiffReviewed(paneID: String) {
+        clickedDiff(paneID)
+        guard let taskID = currentDomain.task(ofPane: paneID) else { return }
+        commit(.diffReviewedChanged(task: taskID, [:]))
+        if var review = diffReviews[paneID] {
+            let previous = review.selected
+            review.ensureVisibleSelection(reviewed: ReviewedFiles(), hideTests: diffHideTests)
+            diffReviews[paneID] = review
+            if review.selected != previous { loadDiffContents(paneID) }
+        }
+    }
+
+    func rightClickDiffFile(_ path: String, paneID: String) -> Bool {
+        guard clicksReachLists else { return false }
+        selectDiffFile(path, paneID: paneID)
+        return true
+    }
+
+    func rightClickDiffFolder(paneID: String) -> Bool {
+        guard clicksReachLists else { return false }
+        clickedDiff(paneID)
+        return true
+    }
+
+    func diffFileMenu(_ file: FileDiff, paneID: String) -> [MenuEntry] {
+        let reviewed = reviewedFiles(forPane: paneID)
+        let hideReviewed = diffReviews[paneID]?.hideReviewed ?? false
+        return ContextMenus.diffFile(
+            name: (file.path as NSString).lastPathComponent,
+            reviewed: reviewed.isReviewed(file),
+            hideTests: diffHideTests,
+            hideReviewed: hideReviewed,
+            anyReviewed: !reviewed.isEmpty
+        )
+    }
+
+    func diffFolderMenu(_ folder: String, label: String, paneID: String) -> [MenuEntry] {
+        let reviewed = reviewedFiles(forPane: paneID)
+        let review = diffReviews[paneID] ?? DiffReview()
+        let members = review.files(inFolder: folder)
+        let allReviewed = !members.isEmpty && members.allSatisfy(reviewed.isReviewed)
+        return ContextMenus.diffFolder(
+            path: folder,
+            label: label,
+            allReviewed: allReviewed,
+            hideTests: diffHideTests,
+            hideReviewed: review.hideReviewed,
+            anyReviewed: !reviewed.isEmpty
+        )
     }
 
     /// Where a Diff tab's web view goes once it draws the next file: its first hunk, or its last (`N` from the
@@ -3120,16 +3281,22 @@ final class AppModel {
         Task {
             if await DiffSurfaces.shared.hunk(delta, paneID: paneID) { return }
             guard var review = diffReviews[paneID] else { return }
-            guard review.moveFile(by: delta) else { return flash = delta > 0 ? "last change" : "first change" }
+            let reviewed = reviewedFiles(forPane: paneID)
+            guard review.moveVisibleFile(by: delta, reviewed: reviewed, hideTests: diffHideTests) else {
+                return flash = delta > 0 ? "last change" : "first change"
+            }
             diffFocus[paneID] = delta > 0 ? .first : .last
             diffReviews[paneID] = review
             loadDiffContents(paneID)
         }
     }
 
-    /// `]f` / `[f`: the next or previous file, on its first hunk.
+    /// `]f` / `[f`: the next or previous visible file, on its first hunk.
     private func moveDiffFile(_ delta: Int, paneID: String) {
-        guard var review = diffReviews[paneID], review.moveFile(by: delta) else { return }
+        let reviewed = reviewedFiles(forPane: paneID)
+        guard var review = diffReviews[paneID],
+              review.moveVisibleFile(by: delta, reviewed: reviewed, hideTests: diffHideTests)
+        else { return }
         diffFocus[paneID] = .first
         diffReviews[paneID] = review
         loadDiffContents(paneID)
@@ -4689,9 +4856,13 @@ final class AppModel {
         return ContextMenus.task(task, keepWarm: settings.claude == nil ? nil : warm, activeTags: tagFilter)
     }
 
-    /// What a menu shows beside an item: its NORMAL or Tasks key (`dd`, `t`), else what to type (`:status todo`).
+    /// What a menu shows beside an item: its active scope, Tasks or NORMAL key (`x`, `dd`, `t`), else what to type.
     func menuKey(for item: MenuItem) -> String {
-        let bindings = (engine.scopedKeymaps["tasks"]?.bindings ?? []) + (engine.keymaps[.normal]?.bindings ?? [])
+        let activeScope = engine.scope.flatMap { engine.scopedKeymaps[$0]?.bindings } ?? []
+        let bindings = activeScope
+            + (engine.scopedKeymaps["diff"]?.bindings ?? [])
+            + (engine.scopedKeymaps["tasks"]?.bindings ?? [])
+            + (engine.keymaps[.normal]?.bindings ?? [])
         return item.keys(in: bindings).first.map { KeyCapText.of($0) } ?? item.typed
     }
 

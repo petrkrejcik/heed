@@ -37,6 +37,8 @@ public struct DiffReview: Hashable, Sendable {
     public private(set) var base: DiffBase = .main
     /// Explicit base branch override for this tab; nil resolves automatically (PR base → git upstream → `main`).
     public var baseOverride: String?
+    /// Hide files marked reviewed in the tree (per-tab toggle, `H`).
+    public var hideReviewed = false
     /// The file shown, by path.
     public private(set) var selected: String?
     /// Folders closed in the tree, by folder path.
@@ -81,12 +83,75 @@ public struct DiffReview: Hashable, Sendable {
     /// `]f` / `[f`: the next or previous file, stopping at either end. False when there is none to go to.
     @discardableResult
     public mutating func moveFile(by delta: Int) -> Bool {
-        guard !files.isEmpty else { return false }
-        let from = selectedIndex ?? (delta > 0 ? -1 : files.count)
+        moveVisibleFile(by: delta, reviewed: ReviewedFiles(), hideTests: false)
+    }
+
+    /// Files matching the test-file filter (used for the `reviewed / total` progress counter).
+    public func relevantFiles(hideTests: Bool) -> [FileDiff] {
+        hideTests ? files.filter { !$0.isTestFile } : files
+    }
+
+    /// Files shown in the tree after applying `hideTests` and `hideReviewed`.
+    public func visibleFiles(reviewed: ReviewedFiles, hideTests: Bool) -> [FileDiff] {
+        files.filter { file in
+            if hideTests, file.isTestFile { return false }
+            if hideReviewed, reviewed.isReviewed(file) { return false }
+            return true
+        }
+    }
+
+    public func visibleTree(reviewed: ReviewedFiles, hideTests: Bool) -> DiffTree {
+        DiffTree(visibleFiles(reviewed: reviewed, hideTests: hideTests))
+    }
+
+    public func testFileCount() -> Int {
+        files.count(where: \.isTestFile)
+    }
+
+    public func reviewedCount(reviewed: ReviewedFiles, hideTests: Bool) -> Int {
+        relevantFiles(hideTests: hideTests).count { reviewed.isReviewed($0) }
+    }
+
+    public func visibleIndex(of path: String?, reviewed: ReviewedFiles, hideTests: Bool) -> Int? {
+        guard let path else { return nil }
+        return visibleFiles(reviewed: reviewed, hideTests: hideTests).firstIndex { $0.path == path }
+    }
+
+    /// Every file inside `folder` (a tree folder id like `"x-pack/plugins/chat/public"`).
+    public func files(inFolder folder: String) -> [FileDiff] {
+        let prefix = folder.hasSuffix("/") ? folder : folder + "/"
+        return files.filter { $0.path.hasPrefix(prefix) }
+    }
+
+    /// Moves selection along `visibleFiles`, stopping at either end.
+    @discardableResult
+    public mutating func moveVisibleFile(by delta: Int, reviewed: ReviewedFiles, hideTests: Bool) -> Bool {
+        let list = visibleFiles(reviewed: reviewed, hideTests: hideTests)
+        guard !list.isEmpty else { return false }
+        let from = selected.flatMap { path in list.firstIndex { $0.path == path } } ?? (delta > 0 ? -1 : list.count)
         let to = from + delta
-        guard files.indices.contains(to) else { return false }
-        select(files[to].path)
+        guard list.indices.contains(to) else { return false }
+        select(list[to].path)
         return true
+    }
+
+    /// Ensures `selected` is still visible after a filter toggle or snapshot reload.
+    public mutating func ensureVisibleSelection(reviewed: ReviewedFiles, hideTests: Bool) {
+        let list = visibleFiles(reviewed: reviewed, hideTests: hideTests)
+        if let selected, list.contains(where: { $0.path == selected }) { return }
+        select(list.first?.path)
+    }
+
+    /// The next unreviewed file after `path` (wrapping around), skipping hidden test files.
+    public func nextUnreviewed(after path: String, reviewed: ReviewedFiles, hideTests: Bool) -> String? {
+        let list = relevantFiles(hideTests: hideTests)
+        guard !list.isEmpty else { return nil }
+        let start = list.firstIndex { $0.path == path } ?? -1
+        for step in 1 ..< list.count {
+            let candidate = list[(start + step) % list.count]
+            if !reviewed.isReviewed(candidate) { return candidate.path }
+        }
+        return nil
     }
 
     /// `⇥` / `⇧⇥`: the next scope; the files are read again.
