@@ -39,6 +39,10 @@ public enum Commands {
             arguments: "[pinned|scratch|todo|in progress|blocked|review|done|dropped]"
         ),
         .init("task.filter", "filter the current view (typed in the status bar)", .move),
+        .init(
+            "task.tags", "filter tasks by Obsidian tags (all selected must match; no args opens picker, clear resets)",
+            .move, arguments: "[tag...|clear]"
+        ),
         .init("filter.clear", "clear the current view's filter", .move),
         .init("task.next", "next task in the sidebar, also while you type (you keep typing in its terminal)", .move),
         .init("task.prev", "previous task in the sidebar, also while you type", .move),

@@ -117,6 +117,18 @@ final class AppModel {
 
     func filter(for view: AppView) -> String { filters[view] ?? "" }
     var taskFilter: String { filter(for: .tasks) }
+    /// Active Obsidian tag filters on the Tasks sidebar (AND: every selected tag must match).
+    private(set) var tagFilter = TagFilter() {
+        didSet {
+            guard tagFilter != oldValue else { return }
+            rebuildList()
+        }
+    }
+
+    /// Modal tag picker (`t` / `:tag` / header tag button).
+    private(set) var tagPicker: TagPicker?
+    var tagOptions: [TagFilter.Option] { TagFilter.options(in: tasks, filter: tagFilter) }
+    var hasTaskTags: Bool { !tagFilter.isEmpty || tasks.contains { !$0.tags.isEmpty } }
 
     // GitHub lists: cursor and picked ids per view
     private(set) var itemCursor: [AppView: Int] = [:]
@@ -944,15 +956,18 @@ final class AppModel {
         let selected = currentTask?.id
         let before = list.ordered
         let filter = taskFilter
-        list = TaskList(filter.isEmpty ? tasks : tasks.filter { task in
-            FilterQuery.matches(
+        let filtered = (filter.isEmpty && tagFilter.isEmpty) ? tasks : tasks.filter { task in
+            tagFilter.matches(task) && (filter.isEmpty || FilterQuery.matches(
                 filter,
                 [task.title, task.worktreeName ?? "", task.branch ?? "", task.epic ?? ""]
                     + [task.pull.map { "#\($0.number)" } ?? ""]
-            )
-        }, layouts: layouts, agents: agents, collapsed: collapsed)
+                    + task.tags
+            ))
+        }
+        list = TaskList(filtered, layouts: layouts, agents: agents, collapsed: collapsed)
         cursor = list.row(for: selected, before: before, cursor: cursor)
         pullPageFollowsTask()
+        refreshTagPicker()
     }
 
     private func replace(with domain: Domain) {
@@ -1114,6 +1129,10 @@ final class AppModel {
             answerNotePicker(stroke)
             return true
         }
+        if tagPicker != nil {
+            answerTagPicker(stroke)
+            return true
+        }
         if fileFinder != nil {
             answerFileFinder(stroke)
             return true
@@ -1269,6 +1288,7 @@ final class AppModel {
         case "filter.clear":
             filtering = false
             clearFilter(view)
+            if view == .tasks { clearTagFilter() }
         case "issues.repo": pickIssueRepo(named: command.arguments.first)
         case "app.activate": activateHeed()
         case "pane.left": updateLayout { $0.focus(.left) }
@@ -1346,6 +1366,7 @@ final class AppModel {
         case "command.complete": completeCommandLine()
         case "select.toggle": toggleRow()
         case "task.filter": startFilter()
+        case "task.tags": handleTaskTags(command.arguments)
         case "github.sync": Task { await syncGitHub() }
         case "items.start": startFromItems()
         case "items.read": markItemsRead()
@@ -3849,6 +3870,73 @@ final class AppModel {
         resetCursor(view)
     }
 
+    // MARK: Tag filter
+
+    /// `t` / `:tag [tag...|clear]`: no args opens the picker, `clear` resets, names toggle each tag.
+    private func handleTaskTags(_ arguments: [String]) {
+        guard !arguments.isEmpty else { return openTagPicker() }
+        if arguments.count == 1, ["clear", "none", "reset", "all"].contains(arguments[0].lowercased()) {
+            clearTagFilter()
+            return
+        }
+        view = .tasks
+        for arg in arguments {
+            tagFilter.toggle(arg)
+        }
+    }
+
+    func openTagPicker() {
+        let options = tagOptions
+        guard !options.isEmpty else { return flash = "no tags on any task yet" }
+        view = .tasks
+        tagPicker = TagPicker(options: options)
+    }
+
+    func closeTagPicker() { tagPicker = nil }
+
+    func toggleTag(_ tag: String) {
+        tagFilter.toggle(tag)
+        tagPicker?.markInteracted()
+    }
+
+    func removeTag(_ tag: String) { tagFilter.remove(tag) }
+
+    func clearTagFilter() { tagFilter.clear() }
+
+    func clearAllTaskFilters() {
+        filters[.tasks] = nil
+        tagFilter.clear()
+        resetCursor(.tasks)
+    }
+
+    func clickTaskTag(_ tag: String) {
+        guard clicksReachLists else { return }
+        clickedOutsideTerminal()
+        tagFilter.toggle(tag)
+    }
+
+    private func refreshTagPicker() {
+        tagPicker?.update(options: tagOptions)
+    }
+
+    private func answerTagPicker(_ stroke: KeyStroke) {
+        guard var picker = tagPicker else { return }
+        let outcome = picker.handle(stroke)
+        tagPicker = picker
+        switch outcome {
+        case .handled: break
+        case let .toggle(tag):
+            tagFilter.toggle(tag)
+        case let .toggleAndClose(tag):
+            tagFilter.toggle(tag)
+            tagPicker = nil
+        case .clear:
+            tagFilter.clear()
+        case .close:
+            tagPicker = nil
+        }
+    }
+
     private func typeFilter(_ stroke: KeyStroke) {
         var text = filter(for: view)
         switch stroke {
@@ -4461,7 +4549,7 @@ final class AppModel {
     /// Whether a click on a list may act: not while a dialog or form has the keyboard.
     private var clicksReachLists: Bool {
         newTask == nil && confirmation == nil && resume == nil && firstRun == nil && linkPicker == nil
-            && notePicker == nil && tabPicker == nil && fileFinder == nil
+            && notePicker == nil && tagPicker == nil && tabPicker == nil && fileFinder == nil
     }
 
     /// A click on a task in the sidebar or the rail selects it; a double-click also types into its agent pane.
@@ -4483,7 +4571,7 @@ final class AppModel {
 
     func rightClickSidebar() -> Bool { clicksReachLists }
 
-    func sidebarMenu() -> [MenuEntry] { ContextMenus.sidebar() }
+    func sidebarMenu() -> [MenuEntry] { ContextMenus.sidebar(activeTags: tagFilter) }
 
     func taskMenu(_ id: String) -> [MenuEntry] {
         guard let task = task(id) else { return [] }
@@ -4495,12 +4583,13 @@ final class AppModel {
                     != nil
             )
         }
-        return ContextMenus.task(task, keepWarm: settings.claude == nil ? nil : warm)
+        return ContextMenus.task(task, keepWarm: settings.claude == nil ? nil : warm, activeTags: tagFilter)
     }
 
-    /// What a menu shows beside an item: its NORMAL key (`dd`), else what to type (`:status todo`).
+    /// What a menu shows beside an item: its NORMAL or Tasks key (`dd`, `t`), else what to type (`:status todo`).
     func menuKey(for item: MenuItem) -> String {
-        item.keys(in: engine.keymaps[.normal]?.bindings ?? []).first.map { KeyCapText.of($0) } ?? item.typed
+        let bindings = (engine.scopedKeymaps["tasks"]?.bindings ?? []) + (engine.keymaps[.normal]?.bindings ?? [])
+        return item.keys(in: bindings).first.map { KeyCapText.of($0) } ?? item.typed
     }
 
     /// A click on a list row (Inbox, Issues, PRs) moves the cursor there; a double-click opens it, as ↩ does.

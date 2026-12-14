@@ -71,6 +71,9 @@ struct MainWindow: View {
             if let picker = model.notePicker { NotePickerView(picker: picker) }
         }
         .overlay {
+            if let picker = model.tagPicker { TagPickerView(picker: picker) }
+        }
+        .overlay {
             if let finder = model.fileFinder { FileFinderView(finder: finder) }
         }
         .overlay {
@@ -717,5 +720,121 @@ struct NotePickerView: View {
             KeyCap(text: keys)
             Text(text).font(Theme.ui(11.5)).foregroundStyle(Theme.fg3)
         }
+    }
+}
+
+/// `t` / `:tag`: multi-select Obsidian tag filter picker (all selected tags must match).
+struct TagPickerView: View {
+    @Environment(AppModel.self) private var model
+    let picker: TagPicker
+
+    var body: some View {
+        let activeCount = model.tagFilter.count
+        ZStack {
+            Theme.scrim.opacity(0.5)
+                .onTapGesture { model.closeTagPicker() }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "tag").font(.system(size: 13))
+                        .foregroundStyle(activeCount > 0 ? Theme.ask : Theme.fg3)
+                    if picker.query.isEmpty {
+                        Text("Filter by tags…").font(Theme.mono(13)).foregroundStyle(Theme.fg3)
+                    } else {
+                        Text(picker.query).font(Theme.mono(13))
+                    }
+                    Spacer(minLength: 8)
+                    if activeCount > 0 {
+                        Text("\(activeCount) selected · match all")
+                            .font(Theme.ui(11))
+                            .foregroundStyle(Theme.fg3)
+                    }
+                }
+                .padding(16)
+                .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
+
+                let rows = picker.rows
+                if rows.isEmpty {
+                    Text("No matching tags").font(Theme.ui(13)).foregroundStyle(Theme.fg3)
+                        .padding(16)
+                } else {
+                    let first = max(0, min(picker.cursor - 11, rows.count - 12))
+                    ForEach(Array(rows.enumerated().dropFirst(first).prefix(12)), id: \.element.tag) { index, option in
+                        let hue = model.tagColors.hue(of: option.tag)
+                        let dimmed = activeCount > 0 && !option.selected && option.matching == 0
+                        HStack(spacing: 10) {
+                            Image(systemName: option.selected ? "checkmark.square.fill" : "square")
+                                .font(.system(size: 13))
+                                .foregroundStyle(option.selected ? Theme.ask : Theme.fg3)
+                            Text(verbatim: option.tag)
+                                .font(Theme.ui(11.5, weight: option.selected ? .semibold : .regular))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .foregroundStyle(Theme.tagText(hue: hue))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Theme.tagBackground(hue: hue)))
+                                .overlay {
+                                    if option.selected {
+                                        Capsule().strokeBorder(Theme.tagText(hue: hue).opacity(0.6), lineWidth: 1)
+                                    }
+                                }
+                            Spacer(minLength: 8)
+                            Text("\(activeCount > 0 ? option.matching : option.total)")
+                                .font(Theme.mono(11.5))
+                                .foregroundStyle(Theme.fg3)
+                        }
+                        .opacity(dimmed ? 0.45 : 1)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 7)
+                        .background(index == picker.cursor ? Theme.bg3 : .clear)
+                        .overlay(alignment: .leading) {
+                            if index == picker.cursor { Theme.block.frame(width: 2) }
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.toggleTag(option.tag) }
+                    }
+                }
+
+                HStack(spacing: 12) {
+                    hint("␣", "toggle")
+                    hint("↩", "apply")
+                    hint("⎋", "close")
+                    Spacer(minLength: 8)
+                    if activeCount > 0 {
+                        Button { model.clearTagFilter() } label: {
+                            HStack(spacing: 5) {
+                                KeyCap(text: "⌃x")
+                                Text("Clear").font(Theme.ui(11.5)).foregroundStyle(Theme.fg2)
+                            }
+                            .fixedSize()
+                        }
+                        .buttonStyle(.plain)
+                        .pointerStyle(.link)
+                    }
+                    Button("Done") { model.closeTagPicker() }
+                        .font(Theme.ui(11.5, weight: .medium))
+                        .foregroundStyle(Theme.ask)
+                        .buttonStyle(.plain)
+                        .pointerStyle(.link)
+                        .fixedSize()
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .top) { Theme.line.frame(height: 1) }
+            }
+            .frame(width: 440, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Theme.bg2))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line))
+            .shadow(color: .black.opacity(0.5), radius: 30)
+            .shotRegion(.picker)
+        }
+    }
+
+    private func hint(_ keys: String, _ text: String) -> some View {
+        HStack(spacing: 5) {
+            KeyCap(text: keys)
+            Text(text).font(Theme.ui(11.5)).foregroundStyle(Theme.fg3)
+        }
+        .fixedSize()
     }
 }

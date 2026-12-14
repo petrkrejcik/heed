@@ -11,6 +11,7 @@ public enum CommandAliases {
         case "close": return CommandInvocation(name: "scratch.close", arguments: args)
         case "task": return CommandInvocation(name: "task.open", arguments: args)
         case "status": return CommandInvocation(name: "task.status", arguments: args)
+        case "tag", "tags": return CommandInvocation(name: "task.tags", arguments: args)
         case "pin": return CommandInvocation(name: "task.pin", arguments: args)
         case "section": return CommandInvocation(name: "section.toggle", arguments: args)
         case "theme": return CommandInvocation(name: "theme.toggle", arguments: args)

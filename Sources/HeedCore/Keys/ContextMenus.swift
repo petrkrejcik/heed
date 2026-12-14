@@ -17,6 +17,7 @@ public struct MenuItem: Equatable, Sendable {
     public var typed: String {
         let name = switch command.name {
         case "task.status": "status"
+        case "task.tags": "tag"
         case "task.promote": "promote"
         case "scratch.close": "close"
         case "cache.keepWarm": "keepwarm"
@@ -66,9 +67,12 @@ public enum ContextMenus {
     }
 
     /// A task in the sidebar or the rail: its title, its contextual helper actions (PR page, Add worktree, Run Kibana,
-    /// Keep cache warm, Pin/Unpin), then Status. A scratch row offers Promote to task…, Add worktree…, Keep cache warm
-    /// and Close…. The menu selects the task first, so every command acts on the clicked row and shows its key.
-    public static func task(_ task: WorkTask, keepWarm: KeepWarmItem? = nil) -> [MenuEntry] {
+    /// Keep cache warm, Pin/Unpin, Filter by tag), then Status. A scratch row offers Promote to task…, Add worktree…,
+    /// Keep cache warm and Close…. The menu selects the task first, so every command acts on the clicked row and shows
+    /// its key.
+    public static func task(
+        _ task: WorkTask, keepWarm: KeepWarmItem? = nil, activeTags: TagFilter = TagFilter()
+    ) -> [MenuEntry] {
         // Greyed without a live cache: there is nothing to keep, and a ping would rebuild it at full price.
         let warm: [MenuEntry] = keepWarm.map { item in
             [.item(MenuItem(
@@ -98,16 +102,39 @@ public enum ContextMenus {
         if task.pinned || !task.status.endsTask {
             entries.append(.item(MenuItem(task.pinned ? "Unpin" : "Pin", CommandInvocation(name: "task.pin"))))
         }
+        if task.tags.count == 1, let tag = task.tags.first {
+            entries.append(.item(MenuItem(
+                "Filter by #\(tag)",
+                CommandInvocation(name: "task.tags", arguments: [tag]),
+                checked: activeTags.contains(tag)
+            )))
+        } else if task.tags.count > 1 {
+            entries.append(.submenu("Filter by tag", task.tags.map { tag in
+                .item(MenuItem(
+                    "#\(tag)",
+                    CommandInvocation(name: "task.tags", arguments: [tag]),
+                    checked: activeTags.contains(tag)
+                ))
+            }))
+        }
         entries.append(.submenu("Status", statuses(current: task.status)))
         return entries
     }
 
     /// Right-clicking the sidebar header, Scratch section header, or empty space below the rows.
-    public static func sidebar() -> [MenuEntry] {
-        [
+    public static func sidebar(activeTags: TagFilter = TagFilter()) -> [MenuEntry] {
+        var entries: [MenuEntry] = [
             .item(MenuItem("New scratch chat", CommandInvocation(name: "scratch.new"))),
             .item(MenuItem("New task…", CommandInvocation(name: "task.new"))),
+            .separator,
+            .item(MenuItem("Filter by tags…", CommandInvocation(name: "task.tags"))),
         ]
+        if !activeTags.isEmpty {
+            entries.append(.item(MenuItem(
+                "Clear tag filter", CommandInvocation(name: "task.tags", arguments: ["clear"])
+            )))
+        }
+        return entries
     }
 
     /// Every status pk knows, the task's own checked. Done and Dropped ask first, hence the ellipsis.

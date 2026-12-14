@@ -68,7 +68,7 @@ public enum DefaultKeys {
             ("<D-r>", "browser.reload"), ("<D-=>", "browser.zoom.in"), ("<D-+>", "browser.zoom.in"),
             ("<D-->", "browser.zoom.out"),
         ],
-        "tasks": [("r", "tasks.refresh")],
+        "tasks": [("r", "tasks.refresh"), ("t", "task.tags")],
         "inbox": [
             ("<Space>", "select.toggle"), ("s", "items.start"), ("x", "items.read"),
             ("t", "items.filter"), ("r", "github.sync"),
