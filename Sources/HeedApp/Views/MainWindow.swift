@@ -129,7 +129,9 @@ struct TitleBar: View {
                     HStack(spacing: 0) {
                         // Room for the window's own traffic lights.
                         Color.clear.frame(width: 60, height: 1)
-                        views(compact: compact)
+                        if model.view != .tasks {
+                            views(compact: compact)
+                        }
                     }
                     .fixedSize()
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { leftWidth = $0 }
