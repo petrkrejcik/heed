@@ -70,4 +70,39 @@ struct DiffParserTests {
         let one = try await Git.diff(at: path, scope: .commit(commits[0].sha), base: "main", repo: nil)
         #expect(one.first?.hunks.first?.lines.contains { $0.text == "two" } == true)
     }
+
+    @Test func stackedBranchDiffsAgainstItsFeatureBaseInsteadOfMain() async throws {
+        let path = FileManager.default.temporaryDirectory
+            .appendingPathComponent("heed-stacked-\(UUID().uuidString)").path
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+        for args in [["init", "-q", "-b", "main"], ["config", "user.email", "t@t"], ["config", "user.name", "t"]] {
+            _ = try await ProcessRunner.output("git", ["-C", path] + args)
+        }
+        try "base\n".write(toFile: path + "/base.txt", atomically: true, encoding: .utf8)
+        _ = try await ProcessRunner.output("git", ["-C", path, "add", "."])
+        _ = try await ProcessRunner.output("git", ["-C", path, "commit", "-qm", "init"])
+
+        // Parent feature branch adds two files.
+        _ = try await ProcessRunner.output("git", ["-C", path, "checkout", "-qb", "agent-builder/document-upload"])
+        try "parent1\n".write(toFile: path + "/parent1.txt", atomically: true, encoding: .utf8)
+        try "parent2\n".write(toFile: path + "/parent2.txt", atomically: true, encoding: .utf8)
+        _ = try await ProcessRunner.output("git", ["-C", path, "add", "."])
+        _ = try await ProcessRunner.output("git", ["-C", path, "commit", "-qm", "parent work"])
+
+        // Child PR branch adds only one file on top of the parent feature branch.
+        _ = try await ProcessRunner.output("git", ["-C", path, "checkout", "-qb", "read-pdfs"])
+        try "child\n".write(toFile: path + "/child.txt", atomically: true, encoding: .utf8)
+        _ = try await ProcessRunner.output("git", ["-C", path, "add", "."])
+        _ = try await ProcessRunner.output("git", ["-C", path, "commit", "-qm", "child work"])
+
+        let vsMain = try await Git.snapshot(at: path, scope: .all, base: "main", repo: nil)
+        #expect(vsMain.files.map(\.path) == ["child.txt", "parent1.txt", "parent2.txt"])
+
+        let featureBase = DiffBase(branch: "agent-builder/document-upload", source: .pull(310_968))
+        let vsFeature = try await Git.snapshot(at: path, scope: .all, base: featureBase, repo: nil)
+        #expect(vsFeature.files.map(\.path) == ["child.txt"])
+        #expect(vsFeature.commits.map(\.subject) == ["child work"])
+        #expect(vsFeature.base == featureBase)
+    }
 }

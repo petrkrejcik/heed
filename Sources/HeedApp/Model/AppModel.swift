@@ -127,6 +127,8 @@ final class AppModel {
 
     /// Modal tag picker (`t` / `:tag` / header tag button).
     private(set) var tagPicker: TagPicker?
+    /// Modal Diff base-branch picker (`b` / `:diff.base` / toolbar `vs <branch>` pill).
+    private(set) var diffBasePicker: DiffBasePicker?
     var tagOptions: [TagFilter.Option] { TagFilter.options(in: tasks, filter: tagFilter) }
     var hasTaskTags: Bool { !tagFilter.isEmpty || tasks.contains { !$0.tags.isEmpty } }
 
@@ -1133,6 +1135,10 @@ final class AppModel {
             answerTagPicker(stroke)
             return true
         }
+        if diffBasePicker != nil {
+            answerDiffBasePicker(stroke)
+            return true
+        }
         if fileFinder != nil {
             answerFileFinder(stroke)
             return true
@@ -1324,6 +1330,8 @@ final class AppModel {
              "diff.page.up", "diff.scope.next", "diff.scope.prev", "diff.commit", "diff.split", "diff.ask",
              "diff.copy", "diff.edit", "diff.refresh":
             diffCommand(command.name)
+        case "diff.base":
+            diffBaseCommand(command.arguments)
         case "tab.files": showFilesTab(command.arguments.joined(separator: " "))
         case "files.pick": openFileFinder(query: command.arguments.joined(separator: " "))
         case "files.down", "files.up", "files.open", "files.fold", "files.page.down", "files.page.up", "files.top",
@@ -2588,6 +2596,9 @@ final class AppModel {
             guard let detail = try? await GitHub.pullDetail(ref) else { return }
             let failedBefore = pullDetails[ref.description]?.failingChecks.map(\.name) ?? []
             commit(.pullDetailFetched(detail))
+            if !detail.baseBranch.isEmpty {
+                refreshDiffTabsForPull(ref, baseBranch: detail.baseBranch)
+            }
             let fixed = failedBefore.filter { name in
                 !detail.failingChecks.contains { $0.name == name } && !detail.checks.pendingNames.contains(name)
             }
@@ -2895,9 +2906,18 @@ final class AppModel {
         guard let directory = checkout(ofPane: paneID) else { return }
         var review = diffReviews[paneID] ?? DiffReview()
         let scope = review.scope
+        let owner = currentDomain.task(ofPane: paneID).flatMap { task($0) }
+        let pull = owner?.pull
+        let detail = pull.flatMap { pullDetails[$0.description] }
+        if !isFixture, let pull, detail == nil { fetchDetail(pull) }
+        let override = review.baseOverride
+        let pullBase = detail?.baseBranch
+        let pullNumber = pull?.number
         if isFixture {
+            let base = DiffBase.resolve(override: override, pullBase: pullBase, pullNumber: pullNumber)
             review.apply(DiffSnapshot(
-                scope: scope, files: Fixtures.diff, commits: Fixtures.diffCommits, mergeBase: Fixtures.diffMergeBase
+                scope: scope, files: Fixtures.diff, commits: Fixtures.diffCommits, mergeBase: Fixtures.diffMergeBase,
+                base: base
             ))
             review.loadedAt = Date()
             diffReviews[paneID] = review
@@ -2907,7 +2927,12 @@ final class AppModel {
         diffReviews[paneID] = review
         diffLoads[paneID]?.cancel()
         diffLoads[paneID] = Task {
-            let snapshot = try? await Git.snapshot(at: directory, scope: scope, base: "main", repo: Kibana.repo)
+            let upstream: String? = (override == nil && (pullBase?.isEmpty ?? true))
+                ? await Git.upstreamBase(at: directory) : nil
+            let base = DiffBase.resolve(
+                override: override, pullBase: pullBase, pullNumber: pullNumber, upstreamBase: upstream
+            )
+            let snapshot = try? await Git.snapshot(at: directory, scope: scope, base: base, repo: Kibana.repo)
             guard !Task.isCancelled, var review = diffReviews[paneID] else { return }
             review.loading = false
             review.loadedAt = Date()
@@ -2918,6 +2943,84 @@ final class AppModel {
             }
             diffReviews[paneID] = review
             loadDiffContents(paneID)
+        }
+    }
+
+    /// Reloads any open Diff tab belonging to `ref` whose auto-detected base branch differs from the PR's target.
+    private func refreshDiffTabsForPull(_ ref: PullRef, baseBranch: String) {
+        for (paneID, review) in diffReviews where review.baseOverride == nil && review.base.branch != baseBranch {
+            guard let taskID = currentDomain.task(ofPane: paneID), task(taskID)?.pull == ref else { continue }
+            loadDiffTab(paneID)
+        }
+    }
+
+    /// `b` / `:diff.base [branch|auto]`: opens the base-branch picker, resets to auto, or sets a branch directly.
+    private func diffBaseCommand(_ arguments: [String]) {
+        guard let paneID = focusedDiffPane else {
+            return flash = "not on a Diff tab (\(keyText(for: "tab.diff")) opens it)"
+        }
+        let arg = arguments.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !arg.isEmpty else { return openDiffBasePicker(paneID: paneID) }
+        if arg.lowercased() == "auto" {
+            setDiffBase(nil, paneID: paneID)
+        } else {
+            setDiffBase(arg, paneID: paneID)
+        }
+    }
+
+    func openDiffBasePicker(paneID: String) {
+        clickedDiff(paneID)
+        guard let directory = checkout(ofPane: paneID) else { return }
+        let review = diffReviews[paneID] ?? DiffReview()
+        let owner = currentDomain.task(ofPane: paneID).flatMap { task($0) }
+        let pullBase = owner?.pull.flatMap { pullDetails[$0.description]?.baseBranch }
+        let autoBase = (pullBase?.isEmpty == false ? pullBase : nil) ?? "main"
+        let preferred = [pullBase, review.base.branch, "main"].compactMap { $0 }.filter { !$0.isEmpty }
+        if isFixture {
+            let branches = DiffBase.parseBranches(
+                ["main", "agent-builder/document-upload", "release/9.1"].joined(separator: "\n"),
+                preferred: preferred
+            )
+            diffBasePicker = DiffBasePicker(
+                paneID: paneID, current: review.base, hasOverride: review.baseOverride != nil,
+                autoBase: autoBase, branches: branches, loading: false
+            )
+            return
+        }
+        diffBasePicker = DiffBasePicker(
+            paneID: paneID, current: review.base, hasOverride: review.baseOverride != nil,
+            autoBase: autoBase, branches: DiffBase.parseBranches("", preferred: preferred), loading: true
+        )
+        Task {
+            let branches = await Git.baseBranches(at: directory, preferred: preferred)
+            guard diffBasePicker?.paneID == paneID else { return }
+            diffBasePicker?.setBranches(branches)
+        }
+    }
+
+    func setDiffBase(_ branch: String?, paneID: String) {
+        diffBasePicker = nil
+        var review = diffReviews[paneID] ?? DiffReview()
+        review.baseOverride = branch
+        // Picking a base branch on a working-tree-only scope switches to All so the diff reflects it right away.
+        if branch != nil, review.scope != .all, review.scope != .committed {
+            review.scope = .all
+        }
+        review.loadedAt = nil
+        diffReviews[paneID] = review
+        loadDiffTab(paneID)
+    }
+
+    func cancelDiffBasePicker() { diffBasePicker = nil }
+
+    private func answerDiffBasePicker(_ stroke: KeyStroke) {
+        guard var picker = diffBasePicker else { return }
+        let outcome = picker.handle(stroke)
+        diffBasePicker = picker
+        switch outcome {
+        case .handled: break
+        case let .pick(branch): setDiffBase(branch, paneID: picker.paneID)
+        case .cancel: diffBasePicker = nil
         }
     }
 
@@ -4549,7 +4652,7 @@ final class AppModel {
     /// Whether a click on a list may act: not while a dialog or form has the keyboard.
     private var clicksReachLists: Bool {
         newTask == nil && confirmation == nil && resume == nil && firstRun == nil && linkPicker == nil
-            && notePicker == nil && tagPicker == nil && tabPicker == nil && fileFinder == nil
+            && notePicker == nil && tagPicker == nil && diffBasePicker == nil && tabPicker == nil && fileFinder == nil
     }
 
     /// A click on a task in the sidebar or the rail selects it; a double-click also types into its agent pane.

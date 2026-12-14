@@ -74,6 +74,9 @@ struct MainWindow: View {
             if let picker = model.tagPicker { TagPickerView(picker: picker) }
         }
         .overlay {
+            if let picker = model.diffBasePicker { DiffBasePickerView(picker: picker) }
+        }
+        .overlay {
             if let finder = model.fileFinder { FileFinderView(finder: finder) }
         }
         .overlay {
@@ -823,6 +826,100 @@ struct TagPickerView: View {
                 .overlay(alignment: .top) { Theme.line.frame(height: 1) }
             }
             .frame(width: 440, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Theme.bg2))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line))
+            .shadow(color: .black.opacity(0.5), radius: 30)
+            .shotRegion(.picker)
+        }
+    }
+
+    private func hint(_ keys: String, _ text: String) -> some View {
+        HStack(spacing: 5) {
+            KeyCap(text: keys)
+            Text(text).font(Theme.ui(11.5)).foregroundStyle(Theme.fg3)
+        }
+        .fixedSize()
+    }
+}
+
+/// `b` / `:diff.base`: fuzzy picker for the Diff tab's base branch.
+struct DiffBasePickerView: View {
+    @Environment(AppModel.self) private var model
+    let picker: DiffBasePicker
+
+    var body: some View {
+        ZStack {
+            Theme.scrim.opacity(0.5)
+                .onTapGesture { model.cancelDiffBasePicker() }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.triangle.branch").font(.system(size: 13))
+                        .foregroundStyle(Theme.fg3)
+                    if picker.query.isEmpty {
+                        Text("Diff base branch…").font(Theme.mono(13)).foregroundStyle(Theme.fg3)
+                    } else {
+                        Text(picker.query).font(Theme.mono(13))
+                    }
+                    Spacer(minLength: 8)
+                    if picker.loading {
+                        Text("reading…").font(Theme.ui(11)).foregroundStyle(Theme.fg3)
+                    } else {
+                        Text(picker.current.sourceDescription)
+                            .font(Theme.ui(11))
+                            .foregroundStyle(Theme.fg3)
+                    }
+                }
+                .padding(16)
+                .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
+
+                let rows = picker.rows
+                if rows.isEmpty {
+                    let typed = picker.query.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Text(typed.isEmpty ? "No branches" : "Press ↩ to diff against \(typed)")
+                        .font(Theme.ui(12.5))
+                        .foregroundStyle(Theme.fg3)
+                        .padding(16)
+                } else {
+                    let first = max(0, min(picker.cursor - 11, rows.count - 12))
+                    ForEach(Array(rows.enumerated().dropFirst(first).prefix(12)), id: \.element.id) { index, choice in
+                        HStack(spacing: 8) {
+                            Image(systemName: choice.branch == nil ? "sparkles" : "arrow.triangle.branch")
+                                .font(.system(size: 10))
+                                .foregroundStyle(choice.branch == picker.current.branch ? Theme.ask : Theme.fg3)
+                                .frame(width: 14)
+                            Text(choice.label)
+                                .font(Theme.mono(
+                                    12,
+                                    weight: choice.branch == picker.current.branch ? .semibold : .regular
+                                ))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer(minLength: 8)
+                            if let detail = choice.detail {
+                                Text(detail).font(Theme.ui(11)).foregroundStyle(Theme.fg3)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 7)
+                        .background(index == picker.cursor ? Theme.bg3 : .clear)
+                        .overlay(alignment: .leading) {
+                            if index == picker.cursor { Theme.block.frame(width: 2) }
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.setDiffBase(choice.branch, paneID: picker.paneID) }
+                    }
+                }
+
+                HStack(spacing: 14) {
+                    hint("↩", "select")
+                    hint("⌃j ⌃k", "move")
+                    hint("⎋", "close")
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .top) { Theme.line.frame(height: 1) }
+            }
+            .frame(width: 480, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 10).fill(Theme.bg2))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.line))
             .shadow(color: .black.opacity(0.5), radius: 30)

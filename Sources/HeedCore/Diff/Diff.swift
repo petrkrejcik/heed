@@ -212,6 +212,91 @@ public enum DiffParser {
     }
 }
 
+/// The base branch `All` and `Committed` diff against, and where Heed got it from.
+public struct DiffBase: Hashable, Sendable {
+    public enum Source: Hashable, Sendable {
+        /// Picked by hand in this Diff tab (`b` / `:diff.base`).
+        case custom
+        /// The task's PR's target branch on GitHub (`baseRefName`).
+        case pull(Int)
+        /// The branch's `origin/<base>` upstream tracking ref (as `pk` sets when creating a worktree).
+        case upstream
+        /// Default when nothing more specific is known.
+        case fallback
+    }
+
+    public let branch: String
+    public let source: Source
+
+    public init(branch: String, source: Source) {
+        self.branch = branch
+        self.source = source
+    }
+
+    public static let main = DiffBase(branch: "main", source: .fallback)
+
+    /// Picks the best base branch in priority order: manual override, PR's base branch, `origin/*` upstream, `"main"`.
+    public static func resolve(
+        override: String? = nil,
+        pullBase: String? = nil,
+        pullNumber: Int? = nil,
+        upstreamBase: String? = nil
+    ) -> DiffBase {
+        if let custom = cleaned(override) { return DiffBase(branch: custom, source: .custom) }
+        if let pr = cleaned(pullBase) {
+            return DiffBase(branch: pr, source: pullNumber.map(Source.pull) ?? .fallback)
+        }
+        if let upstream = cleaned(upstreamBase) { return DiffBase(branch: upstream, source: .upstream) }
+        return .main
+    }
+
+    /// Plain description of where this base came from, for tooltips.
+    public var sourceDescription: String {
+        switch source {
+        case .custom: "chosen manually"
+        case let .pull(number): "PR #\(number) base branch"
+        case .upstream: "git upstream"
+        case .fallback: "default"
+        }
+    }
+
+    /// Deduplicates `git for-each-ref` short branch names (stripping `origin/`, dropping `HEAD`/`origin` and the
+    /// checked-out branch), putting `preferred` branches (e.g. PR base, `main`) first while keeping recency order.
+    public static func parseBranches(
+        _ output: String, current: String? = nil, preferred: [String] = []
+    ) -> [String] {
+        var result: [String] = []
+        var seen: Set<String> = []
+        func append(_ raw: String) {
+            guard let name = normalizedBranch(raw), name != current, seen.insert(name).inserted else { return }
+            result.append(name)
+        }
+        for name in preferred {
+            append(name)
+        }
+        append("main")
+        for line in output.split(separator: "\n") {
+            append(String(line))
+        }
+        return result
+    }
+
+    private static func cleaned(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return trimmed
+    }
+
+    private static func normalizedBranch(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != "HEAD", trimmed != "origin", trimmed != "origin/HEAD" else { return nil }
+        if trimmed.hasPrefix("origin/") {
+            let stripped = String(trimmed.dropFirst("origin/".count))
+            return stripped.isEmpty || stripped == "HEAD" ? nil : stripped
+        }
+        return trimmed
+    }
+}
+
 /// A scope's diff as one read of a checkout: the files, the branch's commits, and the merge-base both were read
 /// against, so a file's contents are read against the same base.
 public struct DiffSnapshot: Hashable, Sendable {
@@ -219,12 +304,16 @@ public struct DiffSnapshot: Hashable, Sendable {
     public var files: [FileDiff]
     public var commits: [CommitSummary]
     public var mergeBase: String
+    public var base: DiffBase
 
-    public init(scope: DiffScope, files: [FileDiff], commits: [CommitSummary], mergeBase: String) {
+    public init(
+        scope: DiffScope, files: [FileDiff], commits: [CommitSummary], mergeBase: String, base: DiffBase = .main
+    ) {
         self.scope = scope
         self.files = files
         self.commits = commits
         self.mergeBase = mergeBase
+        self.base = base
     }
 }
 
@@ -242,7 +331,16 @@ public extension Git {
         base: String,
         repo: Repo?
     ) async throws -> DiffSnapshot {
-        let mergeBase = try await mergeBase(at: path, base: base)
+        try await snapshot(at: path, scope: scope, base: DiffBase(branch: base, source: .fallback), repo: repo)
+    }
+
+    @concurrent static func snapshot(
+        at path: String,
+        scope: DiffScope,
+        base: DiffBase,
+        repo: Repo?
+    ) async throws -> DiffSnapshot {
+        let mergeBase = try await mergeBase(at: path, base: base.branch)
         async let text = ProcessRunner.output(
             "git", ["-C", path] + scope.gitArguments(mergeBase: mergeBase), timeout: .seconds(30)
         )
@@ -256,7 +354,7 @@ public extension Git {
                 "git", ["-C", path, "ls-files", "--others", "--exclude-standard", "-z"], timeout: .seconds(15)
             )
             : ""
-        async let commits = (try? Git.commits(at: path, base: base)) ?? []
+        async let commits = (try? Git.commits(at: path, base: base.branch)) ?? []
         let staged = await Set(((try? stagedNames) ?? "").split(separator: "\n").map(String.init))
         var files = try await DiffParser.parse(text, repo: repo, staged: staged)
         let untracked = await ((try? untrackedNames) ?? "").split(separator: "\0").map(String.init)
@@ -265,7 +363,48 @@ public extension Git {
             files.append(untrackedFile(name, in: path, repo: repo))
         }
         files.sort { $0.path < $1.path }
-        return await DiffSnapshot(scope: scope, files: files, commits: commits, mergeBase: mergeBase)
+        return await DiffSnapshot(scope: scope, files: files, commits: commits, mergeBase: mergeBase, base: base)
+    }
+
+    /// The branch's `origin/<base>` upstream when it tracks a different branch on `origin` (e.g. a worktree branched
+    /// off a feature branch before being pushed to a fork).
+    @concurrent static func upstreamBase(at path: String) async -> String? {
+        async let upstream = try? ProcessRunner.output(
+            "git", ["-C", path, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
+            timeout: .seconds(5)
+        )
+        async let current = try? ProcessRunner.output(
+            "git", ["-C", path, "branch", "--show-current"], timeout: .seconds(5)
+        )
+        guard let up = await upstream?.trimmingCharacters(in: .whitespacesAndNewlines),
+              up.hasPrefix("origin/")
+        else { return nil }
+        let branch = String(up.dropFirst("origin/".count))
+        let head = await current?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !branch.isEmpty, branch != "HEAD", branch != head else { return nil }
+        return branch
+    }
+
+    /// Branches a user can diff against, ordered with `preferred` and `main` first, then most recently committed.
+    @concurrent static func baseBranches(at path: String, preferred: [String] = []) async -> [String] {
+        async let refs = try? ProcessRunner.output(
+            "git",
+            [
+                "-C",
+                path,
+                "for-each-ref",
+                "--sort=-committerdate",
+                "--format=%(refname:short)",
+                "refs/heads",
+                "refs/remotes/origin",
+            ],
+            timeout: .seconds(10)
+        )
+        async let current = try? ProcessRunner.output(
+            "git", ["-C", path, "branch", "--show-current"], timeout: .seconds(5)
+        )
+        let head = await current?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return await DiffBase.parseBranches(refs ?? "", current: head, preferred: preferred)
     }
 
     /// A file git does not track, as an addition of all its lines (git prints no diff for it).
