@@ -26,6 +26,8 @@ public struct TaskRollup: Hashable, Sendable {
     }
 
     public var needsYou: Bool { agent?.state.needsYou ?? false }
+    /// True when the task has an agent conversation (even if no turn timestamp is known yet).
+    public var hasAgent: Bool { agentCount > 0 || agent != nil || cacheTurn != nil }
 
     /// Lower is more urgent: someone waiting on you, then work going on, then a finished turn, then quiet.
     public static func urgency(_ state: AgentState) -> Int {

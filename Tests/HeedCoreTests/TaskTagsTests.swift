@@ -158,7 +158,7 @@ struct TaskTagTests {
         let pull = PullTag(number: 42, state: .open)
         let tags = TaskTag.of(task, rollup: rollup, pull: pull, now: now)
         let countdown = PromptCache.countdown(from: ago(15), now: now)!
-        #expect(tags == [.pull(pull), .kibana(port: 5602), .cache(countdown, warm: nil)])
+        #expect(tags == [.pull(pull), .kibana(port: 5602), .cache(.live(countdown, warm: nil))])
         #expect(tags.map(\.isLive) == [false, true, true])
     }
 
@@ -177,7 +177,7 @@ struct TaskTagTests {
             .note(path: "/vault/t.md", tags: ["heed-fork"]),
             .issue(issue),
             .kibana(port: 5602),
-            .cache(countdown, warm: nil),
+            .cache(.live(countdown, warm: nil)),
         ])
         // An `issue:` that is not a GitHub issue link is no tag.
         let odd = WorkTask(id: "t", title: "t", issue: "see Slack")
@@ -194,9 +194,11 @@ struct TaskTagTests {
         // Kibana listens but the task has no port of its own: nothing to show.
         let portless = WorkTask(id: "t", title: "t", running: true)
         #expect(TaskTag.of(portless, rollup: TaskRollup(agent: nil, kibanaRunning: true), pull: nil, now: now).isEmpty)
-        // An expired cache is no tag.
-        let cold = TaskRollup(agent: nil, cacheTurn: ago(61))
-        #expect(TaskTag.of(stopped, rollup: cold, pull: nil, now: now).isEmpty)
+        // An expired cache stays visible as expired (`0m`), and an agent with no turn yet shows unknown (`?`).
+        let cold = TaskRollup(agent: ObservedState(.idle), agentCount: 1, cacheTurn: ago(61))
+        #expect(TaskTag.of(stopped, rollup: cold, pull: nil, now: now) == [.cache(.expired(since: ago(1)))])
+        let fresh = TaskRollup(agent: ObservedState(.working), agentCount: 1)
+        #expect(TaskTag.of(stopped, rollup: fresh, pull: nil, now: now) == [.cache(.unknown)])
     }
 
     @Test func theFixtureShowsEveryTag() {
@@ -212,9 +214,11 @@ struct TaskTagTests {
         #expect(tags.contains { if case .issue = $0 { true } else { false } })
         let states = Set(tags.compactMap { if case let .pull(pull) = $0 { pull.state } else { nil } })
         #expect(states == [.draft, .open, .merged, .closed])
-        let caches = tags.compactMap { if case let .cache(countdown, _) = $0 { countdown } else { nil } }
-        #expect(caches.contains { !$0.isWarning })
-        #expect(caches.contains { $0.isWarning })
-        #expect(tags.contains { if case .cache(_, warm: .some) = $0 { true } else { false } })
+        let liveCaches = tags.compactMap { if case let .cache(.live(countdown, _)) = $0 { countdown } else { nil } }
+        #expect(liveCaches.contains { !$0.isWarning })
+        #expect(liveCaches.contains { $0.isWarning })
+        #expect(tags.contains { if case .cache(.live(_, warm: .some)) = $0 { true } else { false } })
+        #expect(tags.contains { if case .cache(.expired) = $0 { true } else { false } })
+        #expect(tags.contains { if case .cache(.unknown) = $0 { true } else { false } })
     }
 }

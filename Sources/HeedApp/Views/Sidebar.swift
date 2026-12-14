@@ -257,11 +257,14 @@ struct TaskTagsLine: View {
                     TagButton { open(.kibana(port: port)) } label: { KibanaMark(port: port) }
                 }
                 if let cache {
-                    TagButton { open(.cache(cache.countdown, warm: cache.warm)) } label: {
-                        CacheMark(countdown: cache.countdown, warm: cache.warm)
+                    switch cache {
+                    case .live:
+                        TagButton { open(.cache(cache)) } label: { CacheMark(status: cache) }
+                    case .expired, .unknown:
+                        CacheMark(status: cache)
                     }
                 } else if kibanaPort != nil {
-                    CacheMark(countdown: nil, warm: nil)
+                    CacheMark(status: nil)
                 }
             }
             .lineLimit(1)
@@ -285,8 +288,8 @@ struct TaskTagsLine: View {
         tags.lazy.compactMap { if case let .kibana(port) = $0 { port } else { nil } }.first
     }
 
-    private var cache: (countdown: PromptCache.Countdown, warm: KeepWarm?)? {
-        tags.lazy.compactMap { if case let .cache(countdown, warm) = $0 { (countdown, warm) } else { nil } }.first
+    private var cache: PromptCache.Status? {
+        tags.lazy.compactMap { if case let .cache(status) = $0 { status } else { nil } }.first
     }
 }
 
@@ -479,54 +482,90 @@ struct IssueMark: View {
     }
 }
 
-/// The prompt cache's minutes left, amber in its last five, as wide as `60m` and right-aligned. A click keeps the cache
-/// warm, or stops: while on, a flame instead of the hourglass, on a filled pill. Without a countdown it keeps its place
-/// empty, so Kibana's K stays in line.
+/// The prompt cache's status, as wide as `60m` and right-aligned: minutes left (amber in the last five, flame on a
+/// tinted pill when Keep cache warm is on), `0m` once expired, or `?` when an agent has no known turn time yet.
+/// Without a status (no agent) it keeps its place empty when Kibana shows, so Kibana's K stays in line.
 struct CacheMark: View {
     @Environment(AppModel.self) private var model
-    let countdown: PromptCache.Countdown?
-    let warm: KeepWarm?
+    let status: PromptCache.Status?
 
     var body: some View {
         HStack(spacing: 3) {
             ZStack {
                 Image(systemName: "flame.fill").hidden()
-                Image(systemName: warm == nil ? "hourglass" : "flame.fill")
+                Image(systemName: icon)
             }
             .font(.system(size: 9.5))
             ZStack(alignment: .trailing) {
                 Text(verbatim: "00m").hidden()
-                Text(verbatim: "\(countdown?.minutesLeft ?? 0)m")
+                Text(verbatim: label)
             }
             .font(Theme.mono(10.5))
         }
         .foregroundStyle(color)
         .padding(.horizontal, 5)
         .padding(.vertical, 1.5)
-        .background { if warm != nil { Capsule().fill(Theme.warm.opacity(0.2)) } }
-        .opacity(countdown == nil ? 0 : 1)
+        .background { if isWarm { Capsule().fill(Theme.warm.opacity(0.2)) } }
+        .opacity(status == nil ? 0 : 1)
         .fixedSize()
         .help(help)
     }
 
+    private var isWarm: Bool {
+        if case let .live(_, warm) = status { return warm != nil }
+        return false
+    }
+
+    private var icon: String {
+        switch status {
+        case let .live(_, warm): warm == nil ? "hourglass" : "flame.fill"
+        case .expired: "hourglass.bottomhalf.filled"
+        case .unknown, nil: "hourglass"
+        }
+    }
+
+    private var label: String {
+        switch status {
+        case let .live(countdown, _): "\(countdown.minutesLeft)m"
+        case .expired: "0m"
+        case .unknown: "?"
+        case nil: "0m"
+        }
+    }
+
     private var color: Color {
-        if warm != nil { return Theme.warm }
-        return countdown?.isWarning == true ? Theme.block : Theme.fg3
+        switch status {
+        case let .live(countdown, warm):
+            if warm != nil { return Theme.warm }
+            return countdown.isWarning ? Theme.block : Theme.fg3
+        case .expired, .unknown, nil:
+            return Theme.dim
+        }
     }
 
     private var help: String {
-        guard let countdown else { return "" }
-        let left = "Prompt cache: \(countdown.minutesLeft) min left."
-        guard let warm else {
-            return left + " It lasts an hour from the agent's last turn; a prompt sent before then is cheaper and "
-                + "faster. Click to keep the cache warm until \(model.settings.keepWarmUntil.text)."
+        switch status {
+        case let .live(countdown, warm):
+            let left = "Prompt cache: \(countdown.minutesLeft) min left."
+            guard let warm else {
+                return left + " It lasts an hour from the agent's last turn; a prompt sent before then is cheaper and "
+                    + "faster. Click to keep the cache warm until \(model.settings.keepWarmUntil.text)."
+            }
+            let ping = warm.lastPing.map { ping in
+                let read = ping.read >= 1000 ? "\(ping.read / 1000)k" : "\(ping.read)"
+                return " Last ping \(ping.at.formatted(date: .omitted, time: .shortened)): \(read) tokens from the "
+                    + "cache, $\(String(format: "%.2f", ping.cost))."
+            } ?? " No ping yet: the first goes 5 min before it expires."
+            return left + " Keeping it warm until \(model.settings.keepWarmUntil.text)." + ping + " Click to stop."
+        case let .expired(since):
+            return "Prompt cache timed out (\(Clock.relative(since, named: true))). "
+                + "The next prompt will rebuild the cache."
+        case .unknown:
+            return "Prompt cache: unknown (no completed turn yet, or the conversation was started, cleared, or "
+                + "compacted)."
+        case nil:
+            return ""
         }
-        let ping = warm.lastPing.map { ping in
-            let read = ping.read >= 1000 ? "\(ping.read / 1000)k" : "\(ping.read)"
-            return " Last ping \(ping.at.formatted(date: .omitted, time: .shortened)): \(read) tokens from the "
-                + "cache, $\(String(format: "%.2f", ping.cost))."
-        } ?? " No ping yet: the first goes 5 min before it expires."
-        return left + " Keeping it warm until \(model.settings.keepWarmUntil.text)." + ping + " Click to stop."
     }
 }
 

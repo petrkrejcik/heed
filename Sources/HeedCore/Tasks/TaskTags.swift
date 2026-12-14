@@ -9,8 +9,8 @@ public enum TaskTag: Hashable, Sendable {
     case note(path: String, tags: [String])
     case issue(IssueRef)
     case kibana(port: Int)
-    /// The task's agent's cache, and its keep-warm while on: a click switches that.
-    case cache(PromptCache.Countdown, warm: KeepWarm?)
+    /// The task's agent's prompt cache status (live countdown, expired/timed out, or unknown).
+    case cache(PromptCache.Status)
 
     /// What is running for the task, rather than what it links to: kept apart, at the row's trailing edge.
     public var isLive: Bool {
@@ -27,8 +27,10 @@ public enum TaskTag: Hashable, Sendable {
         if let path = task.notePath { tags.append(.note(path: path, tags: task.tags)) }
         if let issue = task.issueRef { tags.append(.issue(issue)) }
         if rollup.kibanaRunning, let port = task.port { tags.append(.kibana(port: port)) }
-        if let turn = rollup.cacheTurn, let cache = PromptCache.countdown(from: turn, now: now) {
-            tags.append(.cache(cache, warm: rollup.keepWarm))
+        if let cache = PromptCache.status(
+            from: rollup.cacheTurn, hasAgent: rollup.hasAgent, keepWarm: rollup.keepWarm, now: now
+        ) {
+            tags.append(.cache(cache))
         }
         return tags
     }
@@ -104,6 +106,27 @@ public enum PromptCache {
 
         public var expiresAt: Date { turnEndedAt.addingTimeInterval(PromptCache.ttl) }
         public var isWarning: Bool { minutesLeft <= PromptCache.warningMinutes }
+    }
+
+    /// What the sidebar shows for a task's conversation's prompt cache: always visible when the task has an agent.
+    public enum Status: Hashable, Sendable {
+        /// Warm and counting down; `warm` is non-nil when Keep cache warm is on.
+        case live(Countdown, warm: KeepWarm?)
+        /// Timed out (`ttl` elapsed since the last turn / ping).
+        case expired(since: Date)
+        /// The task has an agent conversation, but no turn time is known yet (fresh, cleared, compacted, or first
+        /// turn).
+        case unknown
+    }
+
+    /// Nil only when the task has no agent conversation at all.
+    public static func status(from turnEndedAt: Date?, hasAgent: Bool, keepWarm: KeepWarm?, now: Date) -> Status? {
+        guard hasAgent else { return nil }
+        guard let turnEndedAt else { return .unknown }
+        if let live = countdown(from: turnEndedAt, now: now) {
+            return .live(live, warm: keepWarm)
+        }
+        return .expired(since: turnEndedAt.addingTimeInterval(ttl))
     }
 
     /// Nil once the cache expired. A turn stamped a little in the future (the hook's clock) counts as just ended.
