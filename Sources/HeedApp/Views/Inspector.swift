@@ -12,7 +12,6 @@ struct Inspector: View {
                     HStack {
                         SectionHeader(title: "Task")
                         Spacer()
-                        CollapseButton(systemImage: "sidebar.right", key: "zi") { model.toggleInspector() }
                     }
                     VStack(alignment: .leading, spacing: 5) {
                         if task.isScratch {

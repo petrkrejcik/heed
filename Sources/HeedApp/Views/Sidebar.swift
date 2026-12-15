@@ -16,7 +16,6 @@ struct Sidebar: View {
                         model.openTagPicker()
                     }
                 }
-                CollapseButton(systemImage: "sidebar.left", key: "zs") { model.toggleSidebar() }
                 FilterPill(view: .tasks)
             }
             .padding(.horizontal, 16)
@@ -125,7 +124,6 @@ struct Sidebar: View {
             let count = section.group == .pinned ? "\(pins)/\(TaskGroup.maxPins)" : "\(section.tasks.count)"
             SectionHeader(title: "\(section.group.rawValue) · \(count)")
             Spacer()
-            if section.group == .pinned { KeyCap(text: "'") }
             if section.group == .scratch { KeyCap(text: "⌘N") }
         }
         .padding(.horizontal, 16)
@@ -155,7 +153,7 @@ struct TaskRow: View {
                 if let agent = rollup.agent {
                     StateGlyph(state: agent.state, guessed: agent.source == .guessed)
                 } else {
-                    StateGlyph(state: .exited)
+                    NoAgentGlyph()
                 }
             }
             .padding(.top, 2)
@@ -230,7 +228,7 @@ struct TaskTagsLine: View {
 
     var body: some View {
         if !tags.isEmpty {
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: 6) {
                 ZStack(alignment: .leading) {
                     PullTagMark(tag: PullTag(number: 0, state: .merged)).hidden()
                     if let pull { TagButton { open(.pull(pull)) } label: { PullTagMark(tag: pull) } }
@@ -239,20 +237,22 @@ struct TaskTagsLine: View {
                     if let issue { TagButton { open(.issue(issue)) } label: { IssueMark(ref: issue) } }
                 }
                 .frame(width: 14, height: 16)
-                if let note {
-                    TagButton { open(.note(path: note.path, tags: note.tags)) } label: { NoteMark() }
-                        .frame(width: 14, height: 16)
-                    if !note.tags.isEmpty {
-                        NoteTagsMark(
-                            tags: note.tags,
-                            colors: colors,
-                            activeTags: activeTags,
-                            toggle: toggleTag
-                        )
-                        .layoutPriority(-1)
+                ZStack {
+                    if let note {
+                        TagButton { open(.note(path: note.path, tags: note.tags)) } label: { NoteMark() }
                     }
                 }
-                Spacer(minLength: 8)
+                .frame(width: 14, height: 16)
+                if let note, !note.tags.isEmpty {
+                    NoteTagsMark(
+                        tags: note.tags,
+                        colors: colors,
+                        activeTags: activeTags,
+                        toggle: toggleTag
+                    )
+                    .layoutPriority(-1)
+                }
+                Spacer(minLength: 4)
                 if let port = kibanaPort {
                     TagButton { open(.kibana(port: port)) } label: { KibanaMark(port: port) }
                 }
@@ -305,10 +305,10 @@ struct TagButton<Label: View>: View {
     }
 }
 
-/// A task's PR: its number on a filled pill coloured as GitHub colours its state, with GitHub's glyph for it: green
-/// Open, grey Draft, violet Merged, red Closed, all as wide as a six-digit number. The state's name is in the tooltip.
-/// After it, the CI or review mark when there is something to act on (failing, conflict, threads), in a place kept
-/// for it either way.
+/// A task's PR: its number on a softly tinted pill coloured as GitHub colours its state, with GitHub's glyph for it:
+/// green Open, grey Draft, violet Merged, red Closed, all as wide as a six-digit number. The state's name is in the
+/// tooltip. After it, the CI or review mark when there is something to act on (failing, conflict, threads), in a place
+/// kept for it either way.
 struct PullTagMark: View {
     let tag: PullTag
 
@@ -318,15 +318,15 @@ struct PullTagMark: View {
                 label("#000000").hidden()
                 label("#\(tag.number)")
             }
-            .foregroundStyle(tag.state == nil ? Theme.fg2 : Theme.ink)
+            .foregroundStyle(foreground)
             .padding(.horizontal, 6)
             .padding(.vertical, 1.5)
-            .background(Capsule().fill(color))
-            .overlay { if tag.state == nil { Capsule().strokeBorder(Theme.line) } }
+            .background(Capsule().fill(background))
+            .overlay(Capsule().strokeBorder(border, lineWidth: 0.75))
             ZStack {
                 if let alert = tag.alert { PullMark(status: alert, compact: true) }
             }
-            .frame(width: 10, alignment: .leading)
+            .frame(width: 9, alignment: .leading)
         }
         .fixedSize()
         .help(help)
@@ -339,14 +339,24 @@ struct PullTagMark: View {
         }
     }
 
-    private var color: Color {
+    private var accent: Color {
         switch tag.state {
         case .draft: Theme.fg3
         case .open: Theme.done
         case .merged: Theme.ask
         case .closed: Theme.err
-        case nil: .clear
+        case nil: Theme.fg2
         }
+    }
+
+    private var foreground: Color { accent }
+
+    private var background: Color {
+        tag.state == nil ? .clear : accent.opacity(0.13)
+    }
+
+    private var border: Color {
+        tag.state == nil ? Theme.line : accent.opacity(0.32)
     }
 
     private var help: String {
@@ -422,8 +432,8 @@ struct PullGlyph: View {
     }
 }
 
-/// The task's Obsidian tags, each a pill in the colour the Kanban gives it, one under another; clicking a tag toggles
-/// it in the sidebar's tag filter. When the row is short of room the pills give way first, cut at the end.
+/// The task's Obsidian tags, flowing horizontally in their fixed column and wrapping only when tight: calm neutral
+/// chips with a coloured dot in each tag's Kanban hue, lighting up with tint while active in the sidebar tag filter.
 struct NoteTagsMark: View {
     let tags: [String]
     let colors: TagColors
@@ -431,24 +441,29 @@ struct NoteTagsMark: View {
     var toggle: (String) -> Void = { _ in }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        TagFlowLayout(spacing: 4, lineSpacing: 3) {
             ForEach(tags, id: \.self) { tag in
                 let hue = colors.hue(of: tag)
                 let active = activeTags.contains(tag)
                 TagButton { toggle(tag) } label: {
-                    Text(verbatim: tag)
-                        .font(Theme.ui(10.5, weight: active ? .semibold : .regular))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .foregroundStyle(Theme.tagText(hue: hue))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1.5)
-                        .background(Capsule().fill(Theme.tagBackground(hue: hue)))
-                        .overlay {
-                            if active {
-                                Capsule().strokeBorder(Theme.tagText(hue: hue).opacity(0.65), lineWidth: 1)
-                            }
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(Theme.tagDot(hue: hue))
+                            .frame(width: 5, height: 5)
+                        Text(verbatim: tag)
+                            .font(Theme.ui(10.5, weight: active ? .semibold : .regular))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .foregroundStyle(active ? Theme.tagText(hue: hue) : Theme.fg2)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule().fill(active ? Theme.tagBackground(hue: hue) : Theme.chip))
+                    .overlay {
+                        if active {
+                            Capsule().strokeBorder(Theme.tagText(hue: hue).opacity(0.55), lineWidth: 1)
                         }
+                    }
                 }
                 .help(active
                     ? "Filtering by #\(tag). Click to remove from filter."
@@ -493,7 +508,7 @@ struct CacheMark: View {
         HStack(spacing: 3) {
             ZStack {
                 Image(systemName: "flame.fill").hidden()
-                Image(systemName: icon)
+                if let icon { Image(systemName: icon) }
             }
             .font(.system(size: 9.5))
             ZStack(alignment: .trailing) {
@@ -516,11 +531,10 @@ struct CacheMark: View {
         return false
     }
 
-    private var icon: String {
+    private var icon: String? {
         switch status {
         case let .live(_, warm): warm == nil ? "hourglass" : "flame.fill"
-        case .expired: "hourglass.bottomhalf.filled"
-        case .unknown, nil: "hourglass"
+        case .expired, .unknown, nil: nil
         }
     }
 
@@ -611,8 +625,6 @@ struct TaskRail: View {
     var body: some View {
         let list = model.list
         VStack(spacing: 0) {
-            CollapseButton(systemImage: "sidebar.left", key: "zs") { model.toggleSidebar() }
-                .padding(.vertical, 12)
             ListScroll {
                 VStack(spacing: 2) {
                     ForEach(Array(list.ordered.enumerated()), id: \.element.id) { index, task in
@@ -625,7 +637,11 @@ struct TaskRail: View {
                             Text("\(list.lineNumber(of: index, cursor: model.cursor))")
                                 .font(Theme.mono(10, weight: isCursor ? .bold : .regular))
                                 .foregroundStyle(isCursor ? Theme.fg : Theme.fg3)
-                            StateGlyph(state: agent?.state ?? .exited, guessed: agent?.source == .guessed)
+                            if let agent {
+                                StateGlyph(state: agent.state, guessed: agent.source == .guessed)
+                            } else {
+                                NoAgentGlyph()
+                            }
                             if let pin = list.pins.firstIndex(of: task) {
                                 Text("'\(pin + 1)").font(Theme.mono(9)).foregroundStyle(Theme.fg3)
                             }
@@ -646,31 +662,13 @@ struct TaskRail: View {
                         .rightClickMenu { model.rightClickTask(task.id) } _: { model.taskMenu(task.id) }
                     }
                 }
+                .padding(.vertical, 6)
             }
             Spacer(minLength: 0)
         }
         .frame(width: 48)
         .background(Theme.bg2)
         .overlay(alignment: .trailing) { Theme.line.frame(width: 1) }
-    }
-}
-
-/// A small chevron button that collapses or expands a pane, with its key in the tooltip.
-struct CollapseButton: View {
-    let systemImage: String
-    let key: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.fg3)
-                .frame(width: 22, height: 18)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("collapse / expand (\(key))")
     }
 }
 
