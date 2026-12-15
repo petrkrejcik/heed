@@ -375,7 +375,7 @@ struct PullTagMark: View {
                 PullGlyph(state: tag.state)
                     .frame(width: 9.5, height: 9.5)
                     .foregroundStyle(glyphColor)
-                Text("#\(tag.number)")
+                Text(verbatim: "#\(tag.number)")
                     .font(Theme.ui(11, weight: hasAlert ? .medium : .regular))
                     .monospacedDigit()
                     .foregroundStyle(hasAlert ? alertAccent : Theme.fg2)
