@@ -111,6 +111,40 @@ struct TaskListTests {
             agents: ["z-x": agent(.blocked)]
         )
         #expect(done.nextNeedingYou(after: "a")?.id == "z")
+        // Unread finished agents also count as needing attention.
+        let finished = TaskList(
+            [task("a"), task("b")], layouts: ["a": layout("a", agents: ["x"]), "b": layout("b", agents: ["x"])],
+            agents: ["a-x": agent(.idle), "b-x": agent(.done)]
+        )
+        #expect(finished.rollup(of: "b").needsYou)
+        #expect(finished.nextNeedingYou(after: "a")?.id == "b")
+    }
+
+    @Test func doneSurvivesIdlePromptUntilAcknowledged() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        var tab = AgentTab()
+        let finished = tab.applyReport(.done, reason: nil, at: now)
+        #expect(finished)
+        #expect(tab.state.state == .done)
+        #expect(tab.lastTurnAt == now)
+        // Claude's 60s idle_prompt notification must not erase the unread checkmark.
+        let idleNotice = tab.applyReport(.idle, reason: nil, at: now.addingTimeInterval(60))
+        #expect(!idleNotice)
+        #expect(tab.state.state == .done)
+        #expect(tab.lastTurnAt == now)
+        // An explicit session reset (clear/startup) still moves back to idle.
+        var reset = tab
+        let cleared = reset.applyReport(.idle, reason: "clear", at: now.addingTimeInterval(70))
+        #expect(cleared)
+        #expect(reset.state.state == .idle)
+        #expect(reset.lastTurnAt == nil)
+        // Acknowledging clears unread done to quiet idle while preserving the cache timestamp.
+        let acked = tab.acknowledgeDone()
+        #expect(acked)
+        #expect(tab.state.state == .idle)
+        #expect(tab.lastTurnAt == now)
+        let ackedAgain = tab.acknowledgeDone()
+        #expect(!ackedAgain)
     }
 
     @Test func aTaskWithoutAWorktreeRunsInTheMainCheckout() {

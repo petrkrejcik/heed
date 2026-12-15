@@ -177,13 +177,28 @@ struct TitleBar: View {
     @ViewBuilder private func status(compact: Bool) -> some View {
         syncStatus
         if model.blockedCount > 0 {
-            Label { Text(compact ? "\(model.blockedCount)" : "\(model.blockedCount) blocked").fixedSize() }
-                icon: { StateGlyph(state: .blocked) }
+            statusButton(state: .blocked, count: model.blockedCount, label: "blocked", compact: compact)
         }
         if model.askingCount > 0 {
-            Label { Text(compact ? "\(model.askingCount)" : "\(model.askingCount) asking").fixedSize() }
-                icon: { StateGlyph(state: .asking) }
+            statusButton(state: .asking, count: model.askingCount, label: "asking", compact: compact)
         }
+        if model.doneCount > 0 {
+            statusButton(state: .done, count: model.doneCount, label: "done", compact: compact)
+        }
+    }
+
+    private func statusButton(state: AgentState, count: Int, label: String, compact: Bool) -> some View {
+        Button { model.jumpToAgent(state: state) } label: {
+            Label {
+                Text(compact ? "\(count)" : "\(count) \(label)").fixedSize()
+            } icon: {
+                StateGlyph(state: state)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .help("Jump to next \(label) agent (ga)")
     }
 
     /// Unread inbox items; PRs that need you.

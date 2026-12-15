@@ -6,12 +6,16 @@ import SwiftUI
 struct Attention: Equatable {
     var blocked: Int
     var asking: Int
+    var done: Int = 0
 
-    var total: Int { blocked + asking }
-    /// Blocked outranks asking: an agent that cannot go on at all comes first. The dark theme's hues under the
-    /// badge's dark text, whatever Heed's theme: the Dock is macOS's.
+    var total: Int { blocked + asking + done }
+    /// Blocked outranks asking, which outranks unread done: an agent that cannot go on comes first. The dark theme's
+    /// hues under the badge's dark text, whatever Heed's theme: the Dock is macOS's.
     var color: NSColor? {
-        blocked > 0 ? Theme.block.resolved(.dark) : asking > 0 ? Theme.ask.resolved(.dark) : nil
+        if blocked > 0 { return Theme.block.resolved(.dark) }
+        if asking > 0 { return Theme.ask.resolved(.dark) }
+        if done > 0 { return Theme.done.resolved(.dark) }
+        return nil
     }
 }
 
@@ -142,7 +146,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         var entries: [Entry?] = []
         let list = model.list
         let waiting = list.all.compactMap { task -> (WorkTask, AgentState)? in
-            guard let state = list.rollup(of: task.id).agent?.state, [.blocked, .asking].contains(state) else {
+            guard let state = list.rollup(of: task.id).agent?.state, state.needsYou else {
                 return nil
             }
             return (task, state)
@@ -152,9 +156,14 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         } else {
             entries.append(Entry(title: "\(waiting.count) need\(waiting.count == 1 ? "s" : "") you"))
             for (task, state) in waiting {
+                let dotColor: Color = switch state {
+                case .blocked: Theme.block
+                case .asking: Theme.ask
+                default: Theme.done
+                }
                 entries.append(Entry(
                     title: "\(task.title) · \(state.rawValue)", action: .openTask(task.id),
-                    dot: state == .blocked ? Theme.block : Theme.ask
+                    dot: dotColor
                 ))
             }
         }

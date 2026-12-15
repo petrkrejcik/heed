@@ -198,4 +198,28 @@ public struct AgentTab: Hashable, Sendable, Codable {
         self.cacheWarmedAt = cacheWarmedAt
         self.keepWarm = keepWarm
     }
+
+    /// Applies a hook state report. Returns `false` when an `idle_prompt` notice is ignored so an unread `.done`
+    /// checkmark stays visible until acknowledged.
+    @discardableResult
+    public mutating func applyReport(_ incoming: AgentState, reason: String?, at: Date) -> Bool {
+        let next = state.state.transitioning(to: incoming, reason: reason)
+        if state.state == .done, incoming == .idle, reason == nil, next == .done {
+            return false
+        }
+        state = ObservedState(next, source: .reported, reason: reason)
+        activity = reason.map { "\(next.rawValue) · \($0)" } ?? next.rawValue
+        lastTurnAt = PromptCache.lastTurn(after: next, reason: reason, at: at, previous: lastTurnAt)
+        if lastTurnAt == nil { cacheWarmedAt = nil }
+        return true
+    }
+
+    /// Marks an unread finished turn as seen, returning it to quiet `.idle`.
+    @discardableResult
+    public mutating func acknowledgeDone() -> Bool {
+        guard state.state == .done else { return false }
+        state = ObservedState(.idle, source: .reported)
+        activity = AgentState.idle.rawValue
+        return true
+    }
 }

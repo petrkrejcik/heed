@@ -16,8 +16,17 @@ public enum AgentState: String, CaseIterable, Sendable, Codable {
     /// The agent process ended; the shell lives on. Hollow square.
     case exited
 
-    /// Blocked and asking agents are the ones `ga` cycles through and the title bar counts.
-    public var needsYou: Bool { self == .blocked || self == .asking }
+    /// Blocked, asking, and unread finished agents are the ones `ga` cycles through and the title bar highlights.
+    public var needsYou: Bool { self == .blocked || self == .asking || self == .done }
+
+    /// Applies an incoming reported hook state. Claude Code fires `Notification(idle_prompt)` (`incoming == .idle`,
+    /// `reason == nil`) 60 seconds after `Stop`; ignoring it while `.done` keeps the unread checkmark visible until the
+    /// user actually looks at the agent or sends another prompt. Explicit session resets (`startup`, `clear`,
+    /// `compact`, `resume`) still transition to `.idle`.
+    public func transitioning(to incoming: AgentState, reason: String?) -> AgentState {
+        if self == .done, incoming == .idle, reason == nil { return .done }
+        return incoming
+    }
 
     public var summary: String {
         switch self {
@@ -25,7 +34,7 @@ public enum AgentState: String, CaseIterable, Sendable, Codable {
         case .idle: "Session open, nothing running."
         case .blocked: "Waiting on a permission prompt."
         case .asking: "Interviewing you: open questions to answer."
-        case .done: "Turn finished. Ready for review."
+        case .done: "Turn finished (unread). Clears when you view it."
         case .limited: "Rate limited. Falls back per config."
         case .exited: "Agent process ended, shell still alive."
         }

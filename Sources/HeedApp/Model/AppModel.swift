@@ -848,12 +848,7 @@ final class AppModel {
         case let .state(state, reason):
             guard let pane else { return }
             var agent = agents[pane] ?? AgentTab()
-            agent.state = ObservedState(state, source: .reported, reason: reason)
-            agent.activity = reason.map { "\(state.rawValue) · \($0)" } ?? state.rawValue
-            agent.lastTurnAt = PromptCache.lastTurn(
-                after: state, reason: reason, at: message.sentAt, previous: agent.lastTurnAt
-            )
-            if agent.lastTurnAt == nil { agent.cacheWarmedAt = nil }
+            guard agent.applyReport(state, reason: reason, at: message.sentAt) else { return }
             task.lastActivity = message.sentAt
             events[task.id] = AgentEvent.log(
                 events[task.id] ?? [], adding: AgentEvent(at: message.sentAt, state: state, reason: reason)
@@ -1063,6 +1058,39 @@ final class AppModel {
 
     var blockedCount: Int { list.rollups.values.count { $0.agent?.state == .blocked } }
     var askingCount: Int { list.rollups.values.count { $0.agent?.state == .asking } }
+    var doneCount: Int { list.rollups.values.count { $0.agent?.state == .done } }
+
+    /// Clears unread `.done` back to quiet `.idle` once the user actually looks at that task or agent pane.
+    func acknowledgeDone(in taskID: String, pane paneID: String? = nil) {
+        guard let layout = layouts[taskID] else { return }
+        let targets: [String] = if let paneID {
+            [paneID]
+        } else {
+            layout.panes.filter { $0.role == .agent }.map(\.id)
+        }
+        var edits: [DomainChange] = []
+        for id in targets {
+            guard var agent = agents[id], agent.acknowledgeDone() else { continue }
+            edits.append(.agentChanged(pane: id, agent))
+        }
+        if !edits.isEmpty { commit(edits) }
+    }
+
+    /// Jumps to the next task whose agent is in `state` (wrapping around).
+    func jumpToAgent(state: AgentState) {
+        view = .tasks
+        let all = list.all
+        guard !all.isEmpty else { return }
+        let start = currentTask.flatMap { current in all.firstIndex { $0.id == current.id } } ?? -1
+        for step in 1 ... all.count {
+            let task = all[(start + step + all.count) % all.count]
+            if list.rollup(of: task.id).agent?.state == state {
+                select(taskID: task.id)
+                if state == .done { acknowledgeDone(in: task.id) }
+                return
+            }
+        }
+    }
 
     // MARK: Title
 
@@ -1282,6 +1310,7 @@ final class AppModel {
             view = .tasks
             if let next = list.nextNeedingYou(after: currentTask?.id) {
                 select(taskID: next.id)
+                acknowledgeDone(in: next.id)
             } else {
                 flash = "nobody needs you"
             }
@@ -4780,6 +4809,7 @@ final class AppModel {
         // The PR panel's page is no pane of the layout.
         guard !PullPages.isPaneID(paneID) else { return }
         updateLayout { $0.focus(pane: paneID) }
+        if let taskID = currentTask?.id { acknowledgeDone(in: taskID, pane: paneID) }
     }
 
     /// A click on a pane's empty tab strip: that pane gets the keys.
@@ -4811,7 +4841,7 @@ final class AppModel {
     private func updateOutsideWindow() {
         // Fixtures stay out of the Dock and menu bar, unless HEED_OUTSIDE asks (to check them against fixture states).
         guard !isFixture || ProcessInfo.processInfo.environment["HEED_OUTSIDE"] != nil else { return }
-        let attention = Attention(blocked: blockedCount, asking: askingCount)
+        let attention = Attention(blocked: blockedCount, asking: askingCount, done: doneCount)
         DockState.update(attention, enabled: config.showDockState)
         MenuBarItem.shared.update(model: self, attention: attention, enabled: config.showMenuBarItem)
     }
@@ -4831,6 +4861,7 @@ final class AppModel {
     func show(taskID: String) {
         view = .tasks
         select(taskID: taskID)
+        acknowledgeDone(in: taskID)
         activateHeed()
     }
 
@@ -4841,6 +4872,7 @@ final class AppModel {
     func clickedPane(_ paneID: String) {
         guard newTask == nil, resume == nil, firstRun == nil, !filtering else { return }
         if currentPane?.id != paneID { focusPane(paneID) }
+        if let taskID = currentTask?.id { acknowledgeDone(in: taskID, pane: paneID) }
         if stoppedAgents.contains(paneID) { return flash = stoppedHint }
         enterInsert()
     }
@@ -4856,6 +4888,7 @@ final class AppModel {
         guard clicksReachLists else { return }
         clickedOutsideTerminal()
         select(taskID: id)
+        acknowledgeDone(in: id)
         guard insert, let paneID = layouts[id]?.agentPane else { return }
         clickedPane(paneID)
     }
@@ -4912,6 +4945,9 @@ final class AppModel {
     }
 
     private func enterInsert() {
+        if let taskID = currentTask?.id, let paneID = currentPane?.id {
+            acknowledgeDone(in: taskID, pane: paneID)
+        }
         guard mode != .insert else {
             terminalFocusRequest += 1
             return
