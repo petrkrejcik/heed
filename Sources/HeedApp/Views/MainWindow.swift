@@ -7,14 +7,18 @@ struct MainWindow: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        let fullHeightSidebar = model.view == .tasks && !model.sidebarCollapsed
         VStack(spacing: 0) {
-            TitleBar().shotRegion(.titleBar)
+            if !fullHeightSidebar {
+                TitleBar(embeddedInWorkspace: false).shotRegion(.titleBar)
+            }
             GeometryReader { geometry in
                 HStack(spacing: 0) {
                     switch model.view {
                     case .tasks:
                         if model.sidebarCollapsed {
                             TaskRail().shotRegion(.rail)
+                            workspaceContent(windowWidth: geometry.size.width)
                         } else {
                             let width = geometry.size.width < 1000 ? min(model.sidebarWidth, 260) : model.sidebarWidth
                             Sidebar(width: width).shotRegion(.sidebar)
@@ -23,18 +27,10 @@ struct MainWindow: View {
                                 }
                                 // Above the center, so the edge's outer half takes the mouse too.
                                 .zIndex(1)
-                        }
-                        CenterArea().shotRegion(.center)
-                        // The inspector gives way first on narrow windows; `zi` hides it outright.
-                        if model.inspectorVisible, geometry.size.width >= 1180 {
-                            Inspector().shotRegion(.inspector)
-                                .overlay(alignment: .leading) {
-                                    ColumnEdge(width: model.inspectorWidth, growsLeft: true) {
-                                        model.resizeInspector(to: $0, done: $1)
-                                    }
-                                    .offset(x: -3)
-                                }
-                                .zIndex(1)
+                            VStack(spacing: 0) {
+                                TitleBar(embeddedInWorkspace: true).shotRegion(.titleBar)
+                                workspaceContent(windowWidth: geometry.size.width)
+                            }
                         }
                     case .inbox:
                         InboxView()
@@ -107,71 +103,106 @@ struct MainWindow: View {
             model.reopenWindow = { reopen(id: "main") }
         }
     }
+
+    @ViewBuilder
+    private func workspaceContent(windowWidth: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            CenterArea().shotRegion(.center)
+            // The inspector gives way first on narrow windows; `zi` hides it outright.
+            if model.inspectorVisible, windowWidth >= 1180 {
+                Inspector().shotRegion(.inspector)
+                    .overlay(alignment: .leading) {
+                        ColumnEdge(width: model.inspectorWidth, growsLeft: true) {
+                            model.resizeInspector(to: $0, done: $1)
+                        }
+                        .offset(x: -3)
+                    }
+                    .zIndex(1)
+            }
+        }
+    }
 }
 
 struct TitleBar: View {
     @Environment(AppModel.self) private var model
+    var embeddedInWorkspace = false
     @State private var leftWidth: CGFloat = 0
     @State private var rightWidth: CGFloat = 0
 
     var body: some View {
         GeometryReader { geometry in
-            // Narrow windows keep only the active view's name and drop the hint text.
-            let compact = geometry.size.width < 1180
-            let width = geometry.size.width
-            // What you are looking at sits in the middle of the window when the middle is free, else in the gap
-            // between the views and the status.
-            let gap: CGFloat = 24
-            let centred = width - 2 * max(leftWidth, rightWidth) - 2 * gap
-            let between = width - leftWidth - rightWidth - 2 * gap
-            ZStack {
-                HStack(spacing: 0) {
-                    HStack(spacing: 6) {
-                        // Room for the window's own traffic lights.
-                        Color.clear.frame(width: 60, height: 1)
-                        if model.view == .tasks {
-                            TitleBarToggle(
-                                systemImage: "sidebar.left",
-                                active: !model.sidebarCollapsed,
-                                label: "Toggle sidebar",
-                                key: "zs"
-                            ) { model.toggleSidebar() }
-                        } else {
-                            views(compact: compact)
-                        }
-                    }
-                    .fixedSize()
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { leftWidth = $0 }
-                    Spacer(minLength: 0)
+            let compact = geometry.size.width < (embeddedInWorkspace ? 760 : 1180)
+            if embeddedInWorkspace {
+                HStack(spacing: 12) {
+                    crumb
+                    Spacer(minLength: 8)
                     HStack(spacing: compact ? 10 : 12) {
                         status(compact: compact)
-                        if model.view == .tasks {
-                            ActivityBellButton()
-                            TitleBarToggle(
-                                systemImage: "sidebar.right",
-                                active: model.inspectorVisible,
-                                label: "Toggle inspector",
-                                key: "zi"
-                            ) { model.toggleInspector() }
-                        }
+                        ActivityBellButton()
+                        TitleBarToggle(
+                            systemImage: "sidebar.right",
+                            active: model.inspectorVisible,
+                            label: "Toggle inspector",
+                            key: "zi"
+                        ) { model.toggleInspector() }
                     }
                     .fixedSize()
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rightWidth = $0 }
                 }
-                if centred >= 160 {
-                    crumb.frame(maxWidth: centred)
-                } else if between >= 80 {
-                    crumb.frame(maxWidth: between)
-                        .offset(x: (leftWidth - rightWidth) / 2)
+                .frame(maxHeight: .infinity)
+            } else {
+                let width = geometry.size.width
+                let gap: CGFloat = 24
+                let centred = width - 2 * max(leftWidth, rightWidth) - 2 * gap
+                let between = width - leftWidth - rightWidth - 2 * gap
+                ZStack {
+                    HStack(spacing: 0) {
+                        HStack(spacing: 6) {
+                            // Room for the window's own traffic lights.
+                            Color.clear.frame(width: 60, height: 1)
+                            if model.view == .tasks {
+                                TitleBarToggle(
+                                    systemImage: "sidebar.left",
+                                    active: !model.sidebarCollapsed,
+                                    label: "Toggle sidebar",
+                                    key: "zs"
+                                ) { model.toggleSidebar() }
+                            } else {
+                                views(compact: compact)
+                            }
+                        }
+                        .fixedSize()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { leftWidth = $0 }
+                        Spacer(minLength: 0)
+                        HStack(spacing: compact ? 10 : 12) {
+                            status(compact: compact)
+                            if model.view == .tasks {
+                                ActivityBellButton()
+                                TitleBarToggle(
+                                    systemImage: "sidebar.right",
+                                    active: model.inspectorVisible,
+                                    label: "Toggle inspector",
+                                    key: "zi"
+                                ) { model.toggleInspector() }
+                            }
+                        }
+                        .fixedSize()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rightWidth = $0 }
+                    }
+                    if centred >= 160 {
+                        crumb.frame(maxWidth: centred)
+                    } else if between >= 80 {
+                        crumb.frame(maxWidth: between)
+                            .offset(x: (leftWidth - rightWidth) / 2)
+                    }
                 }
+                .frame(maxHeight: .infinity)
             }
-            .frame(maxHeight: .infinity)
         }
         .font(Theme.ui(12))
         .foregroundStyle(Theme.fg2)
         .padding(.horizontal, 16)
         .frame(height: 44)
-        .background(Theme.bg2)
+        .background(embeddedInWorkspace ? Theme.pane : Theme.bg2)
         .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
     }
 
@@ -439,7 +470,7 @@ private struct ActivityRow: View {
     }
 }
 
-private struct TitleBarToggle: View {
+struct TitleBarToggle: View {
     let systemImage: String
     let active: Bool
     let label: String
@@ -453,7 +484,7 @@ private struct TitleBarToggle: View {
                 .font(.system(size: 13))
                 .foregroundStyle(active ? Theme.fg2 : Theme.fg3)
                 .frame(width: 26, height: 24)
-                .background(RoundedRectangle(cornerRadius: 5).fill(hovered ? Theme.selected : .clear))
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovered ? Theme.hover : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -541,7 +572,7 @@ struct StatusBar: View {
         }
         .font(Theme.mono(11.5))
         .frame(height: 28)
-        .background(Theme.bg3)
+        .background(Theme.bg2)
         .overlay(alignment: .top) { Theme.line.frame(height: 1) }
     }
 
