@@ -274,6 +274,13 @@ final class AppModel {
         didSet { if !isFixture { UserDefaults.standard.set(diffHideTests, forKey: "diffHideTests") } }
     }
 
+    /// Group files by `plugin · Layer` (else folder tree) in every Diff tab (`zg`); remembered in UserDefaults.
+    private(set) var diffGrouped = UserDefaults.standard.object(forKey: "diffGrouped") as? Bool ?? true {
+        didSet { if !isFixture { UserDefaults.standard.set(diffGrouped, forKey: "diffGrouped") } }
+    }
+
+    @ObservationIgnored private var diffContextLoads: [String: Task<Void, Never>] = [:]
+
     /// Light or dark (`theme.toggle`); a UI preference, kept in UserDefaults. A fixture takes `HEED_THEME` instead.
     private(set) var colorTheme = UserDefaults.standard.string(forKey: "colorTheme").flatMap(ColorTheme.init)
         ?? .default
@@ -339,6 +346,7 @@ final class AppModel {
             filesTreeWidth = nil
             diffSplit = true
             diffHideTests = false
+            diffGrouped = true
             colorTheme = ProcessInfo.processInfo.environment["HEED_THEME"].flatMap(ColorTheme.init) ?? .default
             zmxHealth = ZmxHealth(path: "/opt/homebrew/bin/zmx", version: "0.8.1")
             issueInfo = Fixtures.issueInfo
@@ -1375,9 +1383,9 @@ final class AppModel {
         case "view.prs": view = .prs
         case "overlay.help": overlay = overlay == .help ? nil : .help
         case "agents.stop": confirmStopAgents()
-        case "diff.hunk.next", "diff.hunk.prev", "diff.file.next", "diff.file.prev", "diff.page.down",
-             "diff.page.up", "diff.scope.next", "diff.scope.prev", "diff.commit", "diff.split", "diff.ask",
-             "diff.copy", "diff.edit", "diff.refresh",
+        case "diff.file.next", "diff.file.prev", "diff.page.down",
+             "diff.page.up", "diff.scope.next", "diff.scope.prev", "diff.commit", "diff.split", "diff.group.toggle",
+             "diff.ask", "diff.copy", "diff.edit", "diff.refresh",
              "diff.reviewed.toggle", "diff.tests.toggle", "diff.reviewed.hide", "diff.reviewed.clear":
             diffCommand(command.name)
         case "diff.base":
@@ -3026,8 +3034,16 @@ final class AppModel {
             review.apply(DiffSnapshot(
                 scope: scope, files: Fixtures.diff, commits: Fixtures.diffCommits, mergeBase: Fixtures.diffMergeBase,
                 base: base
-            ))
-            review.ensureVisibleSelection(reviewed: reviewedFiles(forPane: paneID), hideTests: diffHideTests)
+            ), grouped: diffGrouped)
+            var texts: [String: String] = [:]
+            for file in review.files where !file.binary {
+                let c = Fixtures.contents(of: file.path)
+                if let text = c.new.text ?? c.old.text { texts[file.path] = text }
+            }
+            review.contexts = DiffContext.analyze(files: review.files, texts: texts)
+            review.ensureVisibleSelection(
+                reviewed: reviewedFiles(forPane: paneID), hideTests: diffHideTests, grouped: diffGrouped
+            )
             review.loadedAt = Date()
             diffReviews[paneID] = review
             return loadDiffContents(paneID)
@@ -3050,13 +3066,45 @@ final class AppModel {
             review.loading = false
             review.loadedAt = Date()
             if let snapshot, snapshot.scope == review.scope {
-                review.apply(snapshot)
-                review.ensureVisibleSelection(reviewed: reviewedFiles(forPane: paneID), hideTests: diffHideTests)
+                review.apply(snapshot, grouped: diffGrouped)
+                review.ensureVisibleSelection(
+                    reviewed: reviewedFiles(forPane: paneID), hideTests: diffHideTests, grouped: diffGrouped
+                )
             } else if snapshot == nil {
                 flash = "couldn't read the diff in \((directory as NSString).lastPathComponent)"
             }
             diffReviews[paneID] = review
             loadDiffContents(paneID)
+            if !review.files.isEmpty {
+                loadDiffContexts(paneID, directory: directory, files: review.files)
+            }
+        }
+    }
+
+    /// Reads only the diff's changed non-binary files off the main actor to compute exported display names and in-diff
+    /// `uses` / `usedBy` links. Never scans outside the diff's changed files.
+    private func loadDiffContexts(_ paneID: String, directory: String, files: [FileDiff]) {
+        diffContextLoads[paneID]?.cancel()
+        let root = URL(fileURLWithPath: directory)
+        diffContextLoads[paneID] = Task {
+            let contexts: [String: DiffFileContext] = await Task.detached(priority: .utility) {
+                var texts: [String: String] = [:]
+                let maxBytes = 196_608
+                for file in files.prefix(120) where !file.binary && file.status != .deleted {
+                    if Task.isCancelled { return [:] }
+                    let url = root.appendingPathComponent(file.path)
+                    guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+                          let size = attrs[.size] as? Int, size <= maxBytes,
+                          let data = try? Data(contentsOf: url),
+                          let text = String(data: data, encoding: .utf8)
+                    else { continue }
+                    texts[file.path] = text
+                }
+                return DiffContext.analyze(files: files, texts: texts)
+            }.value
+            guard !Task.isCancelled, !contexts.isEmpty, var review = diffReviews[paneID] else { return }
+            review.contexts = contexts
+            diffReviews[paneID] = review
         }
     }
 
@@ -3174,10 +3222,28 @@ final class AppModel {
         diffSplit = split
     }
 
+    /// Grouped by `plugin · Layer` or folder tree, for every Diff tab.
+    func setDiffGrouped(_ grouped: Bool) {
+        diffGrouped = grouped
+    }
+
     func toggleDiffFolder(_ path: String, paneID: String) {
         clickedDiff(paneID)
         guard diffReviews[paneID] != nil else { return }
         if diffReviews[paneID]?.collapsed.remove(path) == nil { diffReviews[paneID]?.collapsed.insert(path) }
+    }
+
+    func toggleDiffGroup(_ groupID: String, paneID: String) {
+        clickedDiff(paneID)
+        guard diffReviews[paneID] != nil else { return }
+        if diffReviews[paneID]?.collapsedGroups.remove(groupID) == nil {
+            diffReviews[paneID]?.collapsedGroups.insert(groupID)
+        }
+    }
+
+    func scrollDiffToLine(_ line: Int, paneID: String) {
+        clickedDiff(paneID)
+        DiffSurfaces.shared.scrollToLine(line, paneID: paneID)
     }
 
     func selectDiffFile(_ path: String, paneID: String) {
@@ -3206,8 +3272,6 @@ final class AppModel {
             return flash = "not on a Diff tab (\(keyText(for: "tab.diff")) opens it)"
         }
         switch name {
-        case "diff.hunk.next": jumpDiffHunk(1, paneID: paneID)
-        case "diff.hunk.prev": jumpDiffHunk(-1, paneID: paneID)
         case "diff.file.next": moveDiffFile(1, paneID: paneID)
         case "diff.file.prev": moveDiffFile(-1, paneID: paneID)
         case "diff.page.down": DiffSurfaces.shared.scrollPage(0.5, paneID: paneID)
@@ -3219,6 +3283,7 @@ final class AppModel {
             guard next.cycleCommit() else { return flash = "no commits on this branch yet" }
             setDiffScope(next.scope, paneID: paneID)
         case "diff.split": setDiffSplit(!diffSplit)
+        case "diff.group.toggle": setDiffGrouped(!diffGrouped)
         case "diff.ask": askAboutDiff(paneID)
         case "diff.copy": copyDiffLocation(paneID)
         case "diff.edit": openDiffFile(paneID)
@@ -3250,14 +3315,16 @@ final class AppModel {
         commit(.diffReviewedChanged(task: taskID, reviewed.fingerprints))
         let previous = review.selected
         if nowReviewed, targetPath == review.selected {
-            if let next = review.nextUnreviewed(after: targetPath, reviewed: reviewed, hideTests: diffHideTests) {
+            if let next = review.nextUnreviewed(
+                after: targetPath, reviewed: reviewed, hideTests: diffHideTests, grouped: diffGrouped
+            ) {
                 review.select(next)
                 diffFocus[paneID] = .first
             } else if review.hideReviewed {
-                review.ensureVisibleSelection(reviewed: reviewed, hideTests: diffHideTests)
+                review.ensureVisibleSelection(reviewed: reviewed, hideTests: diffHideTests, grouped: diffGrouped)
             }
         } else if review.hideReviewed {
-            review.ensureVisibleSelection(reviewed: reviewed, hideTests: diffHideTests)
+            review.ensureVisibleSelection(reviewed: reviewed, hideTests: diffHideTests, grouped: diffGrouped)
         }
         diffReviews[paneID] = review
         if review.selected != previous { loadDiffContents(paneID) }
@@ -3289,14 +3356,16 @@ final class AppModel {
         commit(.diffReviewedChanged(task: taskID, reviewed.fingerprints))
         let previous = review.selected
         if !allReviewed, let selected = review.selected, filesInFolder.contains(where: { $0.path == selected }) {
-            if let next = review.nextUnreviewed(after: selected, reviewed: reviewed, hideTests: diffHideTests) {
+            if let next = review.nextUnreviewed(
+                after: selected, reviewed: reviewed, hideTests: diffHideTests, grouped: diffGrouped
+            ) {
                 review.select(next)
                 diffFocus[paneID] = .first
             } else if review.hideReviewed {
-                review.ensureVisibleSelection(reviewed: reviewed, hideTests: diffHideTests)
+                review.ensureVisibleSelection(reviewed: reviewed, hideTests: diffHideTests, grouped: diffGrouped)
             }
         } else {
-            review.ensureVisibleSelection(reviewed: reviewed, hideTests: diffHideTests)
+            review.ensureVisibleSelection(reviewed: reviewed, hideTests: diffHideTests, grouped: diffGrouped)
         }
         diffReviews[paneID] = review
         if review.selected != previous { loadDiffContents(paneID) }
@@ -3306,7 +3375,9 @@ final class AppModel {
         diffHideTests.toggle()
         for (paneID, var review) in diffReviews {
             let previous = review.selected
-            review.ensureVisibleSelection(reviewed: reviewedFiles(forPane: paneID), hideTests: diffHideTests)
+            review.ensureVisibleSelection(
+                reviewed: reviewedFiles(forPane: paneID), hideTests: diffHideTests, grouped: diffGrouped
+            )
             diffReviews[paneID] = review
             if review.selected != previous { loadDiffContents(paneID) }
         }
@@ -3317,7 +3388,9 @@ final class AppModel {
         guard var review = diffReviews[paneID] else { return }
         let previous = review.selected
         review.hideReviewed.toggle()
-        review.ensureVisibleSelection(reviewed: reviewedFiles(forPane: paneID), hideTests: diffHideTests)
+        review.ensureVisibleSelection(
+            reviewed: reviewedFiles(forPane: paneID), hideTests: diffHideTests, grouped: diffGrouped
+        )
         diffReviews[paneID] = review
         if review.selected != previous { loadDiffContents(paneID) }
     }
@@ -3328,7 +3401,7 @@ final class AppModel {
         commit(.diffReviewedChanged(task: taskID, [:]))
         if var review = diffReviews[paneID] {
             let previous = review.selected
-            review.ensureVisibleSelection(reviewed: ReviewedFiles(), hideTests: diffHideTests)
+            review.ensureVisibleSelection(reviewed: ReviewedFiles(), hideTests: diffHideTests, grouped: diffGrouped)
             diffReviews[paneID] = review
             if review.selected != previous { loadDiffContents(paneID) }
         }
@@ -3354,7 +3427,8 @@ final class AppModel {
             reviewed: reviewed.isReviewed(file),
             hideTests: diffHideTests,
             hideReviewed: hideReviewed,
-            anyReviewed: !reviewed.isEmpty
+            anyReviewed: !reviewed.isEmpty,
+            grouped: diffGrouped
         )
     }
 
@@ -3369,34 +3443,19 @@ final class AppModel {
             allReviewed: allReviewed,
             hideTests: diffHideTests,
             hideReviewed: review.hideReviewed,
-            anyReviewed: !reviewed.isEmpty
+            anyReviewed: !reviewed.isEmpty,
+            grouped: diffGrouped
         )
     }
 
-    /// Where a Diff tab's web view goes once it draws the next file: its first hunk, or its last (`N` from the
-    /// file after it).
+    /// Where a Diff tab's web view goes once it draws the next file.
     private(set) var diffFocus: [String: DiffPayload.Focus] = [:]
 
-    /// `n` / `N`: the next hunk in the file, else the first hunk of the next file (the last of the previous one).
-    private func jumpDiffHunk(_ delta: Int, paneID: String) {
-        Task {
-            if await DiffSurfaces.shared.hunk(delta, paneID: paneID) { return }
-            guard var review = diffReviews[paneID] else { return }
-            let reviewed = reviewedFiles(forPane: paneID)
-            guard review.moveVisibleFile(by: delta, reviewed: reviewed, hideTests: diffHideTests) else {
-                return flash = delta > 0 ? "last change" : "first change"
-            }
-            diffFocus[paneID] = delta > 0 ? .first : .last
-            diffReviews[paneID] = review
-            loadDiffContents(paneID)
-        }
-    }
-
-    /// `]f` / `[f`: the next or previous visible file, on its first hunk.
+    /// `j` / `k`: the next or previous visible file in the active order (grouped or tree).
     private func moveDiffFile(_ delta: Int, paneID: String) {
         let reviewed = reviewedFiles(forPane: paneID)
         guard var review = diffReviews[paneID],
-              review.moveVisibleFile(by: delta, reviewed: reviewed, hideTests: diffHideTests)
+              review.moveVisibleFile(by: delta, reviewed: reviewed, hideTests: diffHideTests, grouped: diffGrouped)
         else { return }
         diffFocus[paneID] = .first
         diffReviews[paneID] = review
@@ -3477,6 +3536,7 @@ final class AppModel {
     /// A Diff tab closed: its review goes with it.
     private func diffTabClosed(_ paneID: String) {
         diffLoads.removeValue(forKey: paneID)?.cancel()
+        diffContextLoads.removeValue(forKey: paneID)?.cancel()
         diffReviews.removeValue(forKey: paneID)
         diffFocus.removeValue(forKey: paneID)
     }

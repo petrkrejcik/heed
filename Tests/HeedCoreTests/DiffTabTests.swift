@@ -164,12 +164,9 @@ struct DiffKeyTests {
     @Test func aFocusedDiffTabHasItsOwnKeys() {
         var engine = engine()
         engine.scope = "diff"
-        #expect(run(&engine, "n") == ["diff.hunk.next"])
-        #expect(run(&engine, "N") == ["diff.hunk.prev"])
-        #expect(run(&engine, "]f") == ["diff.file.next"])
-        #expect(run(&engine, "[f") == ["diff.file.prev"])
         #expect(run(&engine, "j") == ["diff.file.next"])
         #expect(run(&engine, "k") == ["diff.file.prev"])
+        #expect(run(&engine, "zg") == ["diff.group.toggle"])
         #expect(run(&engine, "<Tab>") == ["diff.scope.next"])
         #expect(run(&engine, "<S-Tab>") == ["diff.scope.prev"])
         #expect(run(&engine, "c") == ["diff.commit"])

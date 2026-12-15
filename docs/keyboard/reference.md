@@ -147,10 +147,9 @@ This page is generated from the code (`mise run shots`).
 | `issues.repo.prev` | `<S-Tab>` (issues) | previous repo in the Issues repo column |
 | `issues.repo` `[name]` |  | show one repo's issues (no name: every repo) |
 | `pr.start` | `S` (pr) | start a new task from this PR |
-| `diff.hunk.next` | `n` (diff) | Diff tab: next hunk (past the last, the next file's first) |
-| `diff.hunk.prev` | `N` (diff) | Diff tab: previous hunk |
-| `diff.file.next` | `]f` (diff), `j` (diff), `<Down>` (diff) | Diff tab: next file |
-| `diff.file.prev` | `[f` (diff), `k` (diff), `<Up>` (diff) | Diff tab: previous file |
+| `diff.file.next` | `j` (diff), `<Down>` (diff) | Diff tab: next file |
+| `diff.file.prev` | `k` (diff), `<Up>` (diff) | Diff tab: previous file |
+| `diff.group.toggle` | `zg` (diff) | Diff tab: group files by plugin & layer / folder tree |
 | `diff.page.down` | `<C-d>` (diff) | Diff tab: scroll half a page down |
 | `diff.page.up` | `<C-u>` (diff) | Diff tab: scroll half a page up |
 | `diff.scope.next` | `<Tab>` (diff) | Diff tab: next scope (uncommitted, all, committed, staged, unstaged) |

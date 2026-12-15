@@ -141,10 +141,10 @@ struct ContinuationTests {
     @Test func viewBindingsWinOverTheModesOwn() {
         var engine = engine()
         engine.scope = "diff"
-        _ = press(&engine, "]")
+        _ = press(&engine, "z")
         let rows = Dictionary(uniqueKeysWithValues: engine.continuations
             .map { (KeyNotation.format($0.rest), $0.command) })
-        #expect(rows["f"] == "diff.file.next")
+        #expect(rows["g"] == "diff.group.toggle")
     }
 }
 

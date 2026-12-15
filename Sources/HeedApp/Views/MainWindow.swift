@@ -590,7 +590,7 @@ struct StatusBar: View {
         case .normal where model.view == .issues: "↩ read · space pick · s new task · t filter · ⇥ repo · / filter"
         case .normal where model.view == .prs: "↩ open · v select · gS task · r sync"
         case .normal where model.focusedDiffPane != nil:
-            "j k file · n hunk · ⇥ scope · c commit · t side by side · r read again · h l pane · gt tab"
+            "j k file · x reviewed · T tests · zg group · ⇥ scope · t split · a ask · y copy · e open · r refresh"
         case .normal, .insert: ""
         case .visual where model.view == .inbox:
             "\(model.pickedIDs(model.view).count) selected · space toggle · s new task · x read · ⎋ cancel"

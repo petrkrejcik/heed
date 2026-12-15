@@ -185,10 +185,9 @@ public enum Commands {
         .init("issues.repo.prev", "previous repo in the Issues repo column", .selection),
         .init("issues.repo", "show one repo's issues (no name: every repo)", .selection, arguments: "[name]"),
         .init("pr.start", "start a new task from this PR", .selection),
-        .init("diff.hunk.next", "Diff tab: next hunk (past the last, the next file's first)", .selection),
-        .init("diff.hunk.prev", "Diff tab: previous hunk", .selection),
         .init("diff.file.next", "Diff tab: next file", .selection),
         .init("diff.file.prev", "Diff tab: previous file", .selection),
+        .init("diff.group.toggle", "Diff tab: group files by plugin & layer / folder tree", .selection),
         .init("diff.page.down", "Diff tab: scroll half a page down", .selection),
         .init("diff.page.up", "Diff tab: scroll half a page up", .selection),
         .init(

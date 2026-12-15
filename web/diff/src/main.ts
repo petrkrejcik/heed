@@ -561,6 +561,20 @@ const api = {
     if (at >= 0) requestAnimationFrame(() => mark(at, true));
   },
 
+  /** Scrolls the diff view to 1-based line `line` in the new file and highlights it. */
+  scrollToLine(line: number): void {
+    const view = mainView();
+    if (!view || !payload) return;
+    const clamped = Math.max(1, Math.min(line, view.state.doc.lines));
+    const docLine = view.state.doc.line(clamped);
+    const deco = Decoration.set([Decoration.line({ class: "cm-heed-current" }).range(docLine.from)]);
+    view.dispatch({
+      effects: [setCurrent.of(deco), EditorView.scrollIntoView(docLine.from, { y: "center" })],
+    });
+    if (merge) merge.a.dispatch({ effects: setCurrent.of(Decoration.none) });
+    post({ type: "cursor", path: payload.path, line: clamped, side: "b", hunk: 0, hunks: chunks().length });
+  },
+
   /** ⌃d / ⌃u: half a page down (`fraction` 0.5) or up (-0.5). */
   scrollPage(fraction: number): void {
     const scrolling = scroller();

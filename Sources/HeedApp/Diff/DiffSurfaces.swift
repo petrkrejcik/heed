@@ -179,13 +179,13 @@ final class DiffSurfaces {
         )
     }
 
-    /// `n` / `N`: false when there is no next (previous) hunk in this file.
-    func hunk(_ delta: Int, paneID: String) async -> Bool {
-        guard let view = views[paneID], ready.contains(paneID) else { return false }
-        let moved = try? await view.callAsyncJavaScript(
-            "return window.heedDiff.hunk(delta)", arguments: ["delta": delta], contentWorld: .page
+    /// Jumps to 1-based `line` in the new file and highlights it.
+    func scrollToLine(_ line: Int, paneID: String) {
+        guard let view = views[paneID], ready.contains(paneID) else { return }
+        view.callAsyncJavaScript(
+            "window.heedDiff.scrollToLine(line)", arguments: ["line": line], in: nil, in: .page,
+            completionHandler: nil
         )
-        return (moved as? Bool) ?? false
     }
 
     /// `t`: the same file side by side or unified, on the same hunk.
