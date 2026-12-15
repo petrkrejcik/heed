@@ -7,21 +7,49 @@ struct Sidebar: View {
 
     var body: some View {
         let list = model.list
+        let hasTextFilter = !model.filter(for: .tasks).isEmpty || (model.filtering && model.view == .tasks)
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                SectionHeader(title: "Tasks")
-                Spacer()
+            HStack(spacing: 4) {
+                // Room for the window's own traffic lights.
+                Color.clear.frame(width: 62, height: 1)
+                TitleBarToggle(
+                    systemImage: "sidebar.left",
+                    active: true,
+                    label: "Hide sidebar",
+                    key: "zs"
+                ) { model.toggleSidebar() }
+                Spacer(minLength: 4)
+                TitleBarToggle(
+                    systemImage: "magnifyingglass",
+                    active: hasTextFilter,
+                    label: "Filter tasks",
+                    key: "/"
+                ) { model.perform(CommandInvocation(name: "task.filter")) }
                 if model.hasTaskTags {
                     TagFilterButton(count: model.tagFilter.count, key: model.keyText(for: "task.tags")) {
                         model.openTagPicker()
                     }
                 }
-                FilterPill(view: .tasks)
+                TitleBarToggle(
+                    systemImage: "square.and.pencil",
+                    active: false,
+                    label: "New chat",
+                    key: "⌘N"
+                ) { model.perform(CommandInvocation(name: "scratch.new")) }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
+            .padding(.horizontal, 12)
+            .frame(height: 44)
             .contentShape(Rectangle())
             .rightClickMenu { model.rightClickSidebar() } _: { model.sidebarMenu() }
+
+            if hasTextFilter {
+                HStack {
+                    FilterPill(view: .tasks)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
+            }
 
             if !model.tagFilter.isEmpty {
                 ActiveTagFilterBar(
@@ -63,9 +91,12 @@ struct Sidebar: View {
                     ScrollViewReader { proxy in
                         ListScroll {
                             ListStack(alignment: .leading, spacing: 0) {
-                                ForEach(list.sections, id: \.group) { section in
-                                    VStack(alignment: .leading, spacing: 0) {
-                                        groupHeader(section, pins: list.pins.count)
+                                ForEach(
+                                    Array(list.sections.enumerated()),
+                                    id: \.element.group
+                                ) { sectionIndex, section in
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        groupHeader(section, pins: list.pins.count, isFirst: sectionIndex == 0)
                                         ForEach(section.collapsed ? [] : section.tasks) { task in
                                             let index = list.index(of: task.id) ?? 0
                                             TaskRow(
@@ -109,26 +140,29 @@ struct Sidebar: View {
         .overlay(alignment: .trailing) { Theme.line.frame(width: 1) }
     }
 
-    /// A section's name and count, with a chevron; a click collapses or expands it.
-    private func groupHeader(_ section: TaskList.Section, pins: Int) -> some View {
-        HStack(spacing: 6) {
+    /// A calm sentence-case section header with subtle count and chevron; a click collapses or expands it.
+    private func groupHeader(_ section: TaskList.Section, pins: Int, isFirst: Bool) -> some View {
+        let count = section.group == .pinned ? "\(pins)/\(TaskGroup.maxPins)" : "\(section.tasks.count)"
+        return HStack(spacing: 5) {
+            if section.group == .pinned {
+                Image(systemName: "pin.fill").font(.system(size: 8.5)).foregroundStyle(Theme.dim)
+            } else if section.group == .scratch {
+                Image(systemName: "bubble.left").font(.system(size: 9)).foregroundStyle(Theme.dim)
+            }
+            Text(section.group.rawValue)
+                .font(Theme.ui(12, weight: .medium))
+                .foregroundStyle(Theme.fg3)
             Image(systemName: section.collapsed ? "chevron.right" : "chevron.down")
                 .font(.system(size: 8, weight: .semibold))
-                .foregroundStyle(Theme.fg3)
-                .frame(width: 10)
-            if section.group == .pinned {
-                Image(systemName: "pin.fill").font(.system(size: 9)).foregroundStyle(Theme.fg3)
-            } else if section.group == .scratch {
-                Image(systemName: "bubble.left").font(.system(size: 9)).foregroundStyle(Theme.fg3)
-            }
-            let count = section.group == .pinned ? "\(pins)/\(TaskGroup.maxPins)" : "\(section.tasks.count)"
-            SectionHeader(title: "\(section.group.rawValue) · \(count)")
-            Spacer()
-            if section.group == .scratch { KeyCap(text: "⌘N") }
+                .foregroundStyle(Theme.dim)
+            Spacer(minLength: 4)
+            Text(count)
+                .font(Theme.ui(11).monospacedDigit())
+                .foregroundStyle(Theme.dim)
         }
         .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 6)
+        .padding(.top, isFirst ? 6 : 16)
+        .padding(.bottom, 4)
         .contentShape(Rectangle())
         .onTapGesture { model.clickSection(section.group) }
         .rightClickMenu { model.rightClickSidebar() } _: { model.sidebarMenu() }
@@ -146,8 +180,10 @@ struct TaskRow: View {
     let pinNumber: Int?
     let hint: String?
     var pull: PullTag?
+    @State private var hovered = false
 
     var body: some View {
+        let emphasized = isCursor || rollup.needsYou
         HStack(alignment: .top, spacing: 8) {
             Group {
                 if let agent = rollup.agent {
@@ -156,34 +192,44 @@ struct TaskRow: View {
                     NoAgentGlyph()
                 }
             }
-            .padding(.top, 2)
+            .padding(.top, 2.5)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     Text(task.title)
-                        .font(Theme.ui(13, weight: (isCursor || rollup.needsYou) ? .semibold : .medium))
+                        .font(Theme.ui(13, weight: emphasized ? .medium : .regular))
+                        .foregroundStyle(emphasized ? Theme.fg : Theme.fg.opacity(0.88))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 4)
-                    if let pinNumber { KeyCap(text: "'\(pinNumber)") }
+                    if let pinNumber {
+                        Text("'\(pinNumber)")
+                            .font(Theme.mono(10))
+                            .foregroundStyle(Theme.dim)
+                            .fixedSize()
+                    }
                 }
                 tags
             }
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 12)
-        .padding(.vertical, 9)
-        .background(isCursor ? Theme.selected : attentionColor.map { $0.opacity(0.06) } ?? .clear)
-        .overlay(alignment: .leading) {
-            if isCursor {
-                CursorBar()
-            } else if let color = attentionColor {
-                color.opacity(0.85).frame(width: 2.5)
-            }
-        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7.5)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(rowBackground)
+        )
+        .padding(.horizontal, 8)
         .overlay(alignment: .topLeading) {
-            if let hint { HintBadge(label: hint).padding(.leading, 8).padding(.top, 8) }
+            if let hint { HintBadge(label: hint).padding(.leading, 12).padding(.top, 6) }
         }
+        .onHover { hovered = $0 }
         .help(activity.isEmpty ? task.title : "\(task.title)\n\(activity)")
+    }
+
+    private var rowBackground: Color {
+        if isCursor { return Theme.selected }
+        if hovered { return Theme.hover }
+        if let color = attentionColor { return color.opacity(0.07) }
+        return .clear
     }
 
     /// The tags line. With a prompt cache counting down it redraws on its own once a minute, on the minute the
@@ -231,10 +277,9 @@ struct TaskRow: View {
     }
 }
 
-/// A row's tags; nothing at all (no line, no gap) when there are none. A click on one opens it. They sit in columns,
-/// each in the same place on every row whether the task has it or not, so a note's tag is never where another row's
-/// PR is: the PR pill at the left edge, the issue, the note icon, then the note's tags one under another; Kibana and
-/// the countdown at the right edge, the countdown's place kept when only Kibana shows.
+/// A row's quiet metadata line: PR, issue, note icon, and Obsidian tags flow naturally from the left with no empty
+/// gaps; Kibana and the prompt-cache countdown sit quietly on the right. Pills and color appear only when there is
+/// real signal (alerts, active filters, warm keep-alive).
 struct TaskTagsLine: View {
     let tags: [TaskTag]
     var colors = TagColors.none
@@ -244,33 +289,31 @@ struct TaskTagsLine: View {
 
     var body: some View {
         if !tags.isEmpty {
-            HStack(alignment: .top, spacing: 6) {
-                ZStack(alignment: .leading) {
-                    PullTagMark(tag: PullTag(number: 0, state: .merged)).hidden()
-                    if let pull { TagButton { open(.pull(pull)) } label: { PullTagMark(tag: pull) } }
+            HStack(alignment: .top, spacing: 7) {
+                if let pull {
+                    TagButton { open(.pull(pull)) } label: { PullTagMark(tag: pull) }
                 }
-                ZStack {
-                    if let issue { TagButton { open(.issue(issue)) } label: { IssueMark(ref: issue) } }
+                if let issue {
+                    TagButton { open(.issue(issue)) } label: { IssueMark(ref: issue) }
+                        .padding(.top, 1.5)
                 }
-                .frame(width: 14, height: 16)
-                ZStack {
-                    if let note {
-                        TagButton { open(.note(path: note.path, tags: note.tags)) } label: { NoteMark() }
+                if let note {
+                    TagButton { open(.note(path: note.path, tags: note.tags)) } label: { NoteMark() }
+                        .padding(.top, 1.5)
+                    if !note.tags.isEmpty {
+                        NoteTagsMark(
+                            tags: note.tags,
+                            colors: colors,
+                            activeTags: activeTags,
+                            toggle: toggleTag
+                        )
+                        .layoutPriority(-1)
                     }
-                }
-                .frame(width: 14, height: 16)
-                if let note, !note.tags.isEmpty {
-                    NoteTagsMark(
-                        tags: note.tags,
-                        colors: colors,
-                        activeTags: activeTags,
-                        toggle: toggleTag
-                    )
-                    .layoutPriority(-1)
                 }
                 Spacer(minLength: 4)
                 if let port = kibanaPort {
                     TagButton { open(.kibana(port: port)) } label: { KibanaMark(port: port) }
+                        .padding(.top, 1)
                 }
                 if let cache {
                     switch cache {
@@ -279,12 +322,10 @@ struct TaskTagsLine: View {
                     case .expired, .unknown:
                         CacheMark(status: cache)
                     }
-                } else if kibanaPort != nil {
-                    CacheMark(status: nil)
                 }
             }
             .lineLimit(1)
-            .padding(.top, 5)
+            .padding(.top, 3.5)
         }
     }
 
@@ -321,73 +362,69 @@ struct TagButton<Label: View>: View {
     }
 }
 
-/// A task's PR: its number on a softly tinted pill coloured as GitHub colours its state, with GitHub's glyph for it:
-/// green Open, grey Draft, violet Merged, red Closed, all as wide as a six-digit number. The state's name is in the
-/// tooltip. After it, the CI or review mark when there is something to act on (failing, conflict, threads), in a place
-/// kept for it either way.
+/// A task's PR: quiet and borderless when calm (state-tinted glyph + number), earning a tinted pill only when an alert
+/// needs action (failing CI, conflict, unresolved threads). Approved PRs show a green checkmark; unread reviewer
+/// activity shows a crisp blue dot.
 struct PullTagMark: View {
     let tag: PullTag
 
     var body: some View {
-        HStack(spacing: 3) {
-            ZStack(alignment: .leading) {
-                label("#000000").hidden()
-                label("#\(tag.number)")
+        let hasAlert = tag.alert != nil
+        HStack(spacing: 3.5) {
+            HStack(spacing: 3) {
+                PullGlyph(state: tag.state)
+                    .frame(width: 9.5, height: 9.5)
+                    .foregroundStyle(glyphColor)
+                Text("#\(tag.number)")
+                    .font(Theme.ui(11, weight: hasAlert ? .medium : .regular))
+                    .monospacedDigit()
+                    .foregroundStyle(hasAlert ? alertAccent : Theme.fg2)
             }
-            .foregroundStyle(foreground)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1.5)
-            .background(Capsule().fill(background))
-            .overlay(Capsule().strokeBorder(border, lineWidth: 0.75))
-            .overlay(alignment: .topTrailing) {
-                if tag.hasUnread {
-                    Circle()
-                        .fill(Theme.busy)
-                        .frame(width: 6, height: 6)
-                        .overlay(Circle().stroke(Theme.bg2, lineWidth: 1))
-                        .offset(x: 1.5, y: -1.5)
+            .padding(.horizontal, hasAlert ? 5.5 : 0)
+            .padding(.vertical, hasAlert ? 1 : 0)
+            .background {
+                if hasAlert {
+                    Capsule().fill(alertAccent.opacity(0.11))
                 }
             }
-            ZStack {
-                if let alert = tag.alert {
-                    PullMark(status: alert, compact: true)
-                } else if tag.approved {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 8.5, weight: .bold))
-                        .foregroundStyle(Theme.done)
+            .overlay {
+                if hasAlert {
+                    Capsule().strokeBorder(alertAccent.opacity(0.28), lineWidth: 0.75)
                 }
             }
-            .frame(width: 10, alignment: .leading)
+            if let alert = tag.alert {
+                PullMark(status: alert, compact: true)
+            } else if tag.approved {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(Theme.done)
+            }
+            if tag.hasUnread {
+                Circle()
+                    .fill(Theme.busy)
+                    .frame(width: 5.5, height: 5.5)
+            }
         }
         .fixedSize()
         .help(help)
     }
 
-    private func label(_ text: String) -> some View {
-        HStack(spacing: 3) {
-            PullGlyph(state: tag.state).frame(width: 9, height: 9)
-            Text(text).font(Theme.ui(10.5, weight: .semibold)).monospacedDigit()
-        }
-    }
-
-    private var accent: Color {
+    private var glyphColor: Color {
         switch tag.state {
-        case .draft: Theme.fg3
+        case .draft: Theme.dim
         case .open: Theme.done
         case .merged: Theme.ask
         case .closed: Theme.err
-        case nil: Theme.fg2
+        case nil: Theme.fg3
         }
     }
 
-    private var foreground: Color { accent }
-
-    private var background: Color {
-        tag.state == nil ? .clear : accent.opacity(0.13)
-    }
-
-    private var border: Color {
-        tag.state == nil ? Theme.line : accent.opacity(0.32)
+    private var alertAccent: Color {
+        switch tag.alert {
+        case .failing, .conflicted: Theme.err
+        case .changes: Theme.block
+        default: glyphColor
+        }
     }
 
     private var help: String {
@@ -465,8 +502,8 @@ struct PullGlyph: View {
     }
 }
 
-/// The task's Obsidian tags, flowing horizontally in their fixed column and wrapping only when tight: calm neutral
-/// chips with a coloured dot in each tag's Kanban hue, lighting up with tint while active in the sidebar tag filter.
+/// The task's Obsidian tags: quiet colored dot + text by default so rows stay calm, lighting up in a tinted capsule
+/// when active in the sidebar tag filter.
 struct NoteTagsMark: View {
     let tags: [String]
     let colors: TagColors
@@ -474,7 +511,7 @@ struct NoteTagsMark: View {
     var toggle: (String) -> Void = { _ in }
 
     var body: some View {
-        TagFlowLayout(spacing: 4, lineSpacing: 3) {
+        TagFlowLayout(spacing: 7, lineSpacing: 3) {
             ForEach(tags, id: \.self) { tag in
                 let hue = colors.hue(of: tag)
                 let active = activeTags.contains(tag)
@@ -484,17 +521,21 @@ struct NoteTagsMark: View {
                             .fill(Theme.tagDot(hue: hue))
                             .frame(width: 5, height: 5)
                         Text(verbatim: tag)
-                            .font(Theme.ui(10.5, weight: active ? .semibold : .regular))
+                            .font(Theme.ui(11, weight: active ? .medium : .regular))
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
-                    .foregroundStyle(active ? Theme.tagText(hue: hue) : Theme.fg2)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1.5)
-                    .background(Capsule().fill(active ? Theme.tagBackground(hue: hue) : Theme.chip))
+                    .foregroundStyle(active ? Theme.tagText(hue: hue) : Theme.fg3)
+                    .padding(.horizontal, active ? 6 : 0)
+                    .padding(.vertical, active ? 1 : 0)
+                    .background {
+                        if active {
+                            Capsule().fill(Theme.tagBackground(hue: hue))
+                        }
+                    }
                     .overlay {
                         if active {
-                            Capsule().strokeBorder(Theme.tagText(hue: hue).opacity(0.55), lineWidth: 1)
+                            Capsule().strokeBorder(Theme.tagText(hue: hue).opacity(0.45), lineWidth: 0.75)
                         }
                     }
                 }
@@ -510,9 +551,8 @@ struct NoteTagsMark: View {
 struct NoteMark: View {
     var body: some View {
         Image(systemName: "doc.text")
-            .font(.system(size: 10.5))
-            .foregroundStyle(Theme.fg3)
-            .frame(width: 14)
+            .font(.system(size: 10))
+            .foregroundStyle(Theme.fg3.opacity(0.85))
             .help("The task's note. Click to open it.")
     }
 }
@@ -523,37 +563,31 @@ struct IssueMark: View {
 
     var body: some View {
         Image(systemName: "smallcircle.filled.circle")
-            .font(.system(size: 10.5))
-            .foregroundStyle(Theme.fg3)
-            .frame(width: 14)
+            .font(.system(size: 10))
+            .foregroundStyle(Theme.fg3.opacity(0.85))
             .help("Issue #\(ref.number). Click to open it.")
     }
 }
 
-/// The prompt cache's status, as wide as `60m` and right-aligned: minutes left (amber in the last five, flame on a
-/// tinted pill when Keep cache warm is on), `0m` once expired, or `?` when an agent has no known turn time yet.
-/// Without a status (no agent) it keeps its place empty when Kibana shows, so Kibana's K stays in line.
+/// The prompt cache's status: quiet right-aligned minutes left (amber in the last five, tinted flame pill only when
+/// Keep cache warm is actively on), `0m` once expired, or `?` when no turn time is known yet.
 struct CacheMark: View {
     @Environment(AppModel.self) private var model
     let status: PromptCache.Status?
 
     var body: some View {
         HStack(spacing: 3) {
-            ZStack {
-                Image(systemName: "flame.fill").hidden()
-                if let icon { Image(systemName: icon) }
+            if isWarm {
+                Image(systemName: "flame.fill").font(.system(size: 9))
             }
-            .font(.system(size: 9.5))
-            ZStack(alignment: .trailing) {
-                Text(verbatim: "00m").hidden()
-                Text(verbatim: label)
-            }
-            .font(Theme.mono(10.5))
+            Text(verbatim: label)
+                .font(Theme.ui(11, weight: isWarm ? .medium : .regular))
+                .monospacedDigit()
         }
         .foregroundStyle(color)
-        .padding(.horizontal, 5)
-        .padding(.vertical, 1.5)
-        .background { if isWarm { Capsule().fill(Theme.warm.opacity(0.2)) } }
+        .padding(.horizontal, isWarm ? 5.5 : 0)
+        .padding(.vertical, isWarm ? 1 : 0)
+        .background { if isWarm { Capsule().fill(Theme.warm.opacity(0.16)) } }
         .opacity(status == nil ? 0 : 1)
         .fixedSize()
         .help(help)
@@ -562,13 +596,6 @@ struct CacheMark: View {
     private var isWarm: Bool {
         if case let .live(_, warm) = status { return warm != nil }
         return false
-    }
-
-    private var icon: String? {
-        switch status {
-        case let .live(_, warm): warm == nil ? "hourglass" : "flame.fill"
-        case .expired, .unknown, nil: nil
-        }
     }
 
     private var label: String {
@@ -616,14 +643,14 @@ struct CacheMark: View {
     }
 }
 
-/// Kibana running for a task: a K, its port in the tooltip.
+/// Kibana running for a task: a subtle K badge, its port in the tooltip.
 struct KibanaMark: View {
     let port: Int
 
     var body: some View {
         Image(systemName: "k.square.fill")
-            .font(.system(size: 11))
-            .foregroundStyle(Theme.done)
+            .font(.system(size: 10.5))
+            .foregroundStyle(Theme.done.opacity(0.85))
             .help("Kibana running on localhost:\(port). Click to open it.")
     }
 }
@@ -710,21 +737,26 @@ private struct TagFilterButton: View {
     let count: Int
     let key: String
     let action: () -> Void
+    @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 3) {
                 Image(systemName: count > 0 ? "tag.fill" : "tag")
-                    .font(.system(size: 10.5))
+                    .font(.system(size: 12))
                 if count > 0 {
                     Text("\(count)").font(Theme.mono(10.5, weight: .semibold))
                 }
             }
             .foregroundStyle(count > 0 ? Theme.ask : Theme.fg3)
             .padding(.horizontal, count > 0 ? 6 : 0)
-            .frame(minWidth: 22, minHeight: 18)
+            .frame(minWidth: 26, minHeight: 24)
             .background {
-                if count > 0 { Capsule().fill(Theme.ask.opacity(0.14)) }
+                if count > 0 {
+                    Capsule().fill(Theme.ask.opacity(0.14))
+                } else if hovered {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Theme.hover)
+                }
             }
             .overlay {
                 if count > 0 { Capsule().strokeBorder(Theme.ask.opacity(0.45)) }
@@ -732,7 +764,7 @@ private struct TagFilterButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .pointerStyle(.link)
+        .onHover { hovered = $0 }
         .help(count > 0
             ? "Filtering by \(count) tag\(count == 1 ? "" : "s") (all must match). Click to change (\(key))."
             : "Filter by tags (\(key))")
