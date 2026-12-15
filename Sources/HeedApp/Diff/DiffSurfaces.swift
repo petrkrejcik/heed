@@ -81,13 +81,18 @@ enum DiffDrawing: Hashable {
 enum DiffWebTheme {
     static func variables(_ theme: ColorTheme) -> [(String, String)] {
         func css(_ color: Color, _ opacity: Double = 1) -> String { WebTheme.css(color, opacity, theme) }
+        // Primer-inspired light diff tints stay airy so syntax-highlighted dark text remains effortless to read.
+        let addedLine = theme == .light ? "rgba(218, 251, 225, 0.65)" : css(Theme.done, 0.11)
+        let addedText = theme == .light ? "rgba(171, 242, 188, 0.55)" : css(Theme.done, 0.25)
+        let deletedLine = theme == .light ? "rgba(255, 235, 233, 0.70)" : css(Theme.err, 0.11)
+        let deletedText = theme == .light ? "rgba(255, 206, 203, 0.55)" : css(Theme.err, 0.26)
         return [
             ("--heed-bg", css(Theme.pane)), ("--heed-bg2", css(Theme.bg2)), ("--heed-bg3", css(Theme.bg3)),
             ("--heed-line", css(Theme.line)), ("--heed-fg", css(Theme.fg)), ("--heed-code", css(Theme.terminalText)),
             ("--heed-muted", css(Theme.fg3)), ("--heed-gutter", css(Theme.dim)),
             ("--heed-added", css(Theme.done)), ("--heed-deleted", css(Theme.err)),
-            ("--heed-added-line", css(Theme.done, 0.1)), ("--heed-deleted-line", css(Theme.err, 0.1)),
-            ("--heed-added-text", css(Theme.done, 0.3)), ("--heed-deleted-text", css(Theme.err, 0.3)),
+            ("--heed-added-line", addedLine), ("--heed-deleted-line", deletedLine),
+            ("--heed-added-text", addedText), ("--heed-deleted-text", deletedText),
             ("--heed-selection", css(Theme.busy, 0.3)), ("--heed-current", css(Theme.block)),
             ("--heed-target-line", css(Theme.block, 0.12)), ("--heed-match", css(Theme.block, 0.35)),
             ("--heed-syntax-keyword", css(Theme.busy)), ("--heed-syntax-string", css(OrgPalette.lime.foreground)),
