@@ -143,9 +143,10 @@ struct TitleBar: View {
                     .fixedSize()
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { leftWidth = $0 }
                     Spacer(minLength: 0)
-                    HStack(spacing: compact ? 10 : 14) {
+                    HStack(spacing: compact ? 10 : 12) {
                         status(compact: compact)
                         if model.view == .tasks {
+                            ActivityBellButton()
                             TitleBarToggle(
                                 systemImage: "sidebar.right",
                                 active: model.inspectorVisible,
@@ -276,6 +277,164 @@ struct TitleBar: View {
                 )
                 .onTapGesture { model.perform(CommandInvocation(name: view.command)) }
             }
+        }
+    }
+}
+
+private struct ActivityBellButton: View {
+    @Environment(AppModel.self) private var model
+    @State private var open = false
+    @State private var hovered = false
+
+    var body: some View {
+        let items = model.activityItems
+        Button { open.toggle() } label: {
+            HStack(spacing: 4) {
+                Image(systemName: items.isEmpty ? "bell" : "bell.badge")
+                    .font(.system(size: 12.5))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(items.isEmpty ? Theme.fg3 : Theme.busy, items.isEmpty ? Theme.fg3 : Theme.fg2)
+                if !items.isEmpty {
+                    Text("\(items.count)")
+                        .font(Theme.mono(11, weight: .semibold))
+                        .foregroundStyle(Theme.fg)
+                }
+            }
+            .padding(.horizontal, items.isEmpty ? 6 : 7)
+            .frame(height: 24)
+            .background(
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(open || hovered ? Theme.selected : (items.isEmpty ? .clear : Theme.chip))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help(items.isEmpty ? "What's new — all caught up" : "What's new (\(items.count) items)")
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            ActivityPopover(items: items) { item in
+                open = false
+                model.openActivity(item)
+            } markAllRead: {
+                model.markAllActivityRead()
+                open = false
+            }
+        }
+    }
+}
+
+private struct ActivityPopover: View {
+    let items: [ActivityItem]
+    let open: (ActivityItem) -> Void
+    let markAllRead: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("What's new")
+                    .font(Theme.ui(12.5, weight: .semibold))
+                    .foregroundStyle(Theme.fg)
+                Spacer()
+                if !items.isEmpty {
+                    Button("Mark all read", action: markAllRead)
+                        .font(Theme.ui(11.5))
+                        .foregroundStyle(Theme.fg2)
+                        .buttonStyle(.plain)
+                        .pointerStyle(.link)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
+
+            if items.isEmpty {
+                VStack(spacing: 4) {
+                    Text("All caught up")
+                        .font(Theme.ui(13, weight: .medium))
+                        .foregroundStyle(Theme.fg2)
+                    Text("Waiting agents and new PR activity on your tasks appear here.")
+                        .font(Theme.ui(11.5))
+                        .foregroundStyle(Theme.fg3)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 28)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(items) { item in
+                            ActivityRow(item: item) { open(item) }
+                            Theme.line.opacity(0.6).frame(height: 1)
+                        }
+                    }
+                }
+                .frame(maxHeight: 360)
+            }
+        }
+        .frame(width: 360)
+        .background(Theme.bg2)
+    }
+}
+
+private struct ActivityRow: View {
+    let item: ActivityItem
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 10) {
+                glyph.padding(.top, 2)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(item.taskTitle)
+                            .font(Theme.ui(12.5, weight: .medium))
+                            .foregroundStyle(Theme.fg)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        Spacer(minLength: 4)
+                        if let at = item.at, at > .distantPast {
+                            Text(Clock.relative(at))
+                                .font(Theme.mono(10.5))
+                                .foregroundStyle(Theme.fg3)
+                                .fixedSize()
+                        }
+                    }
+                    Text(item.summary)
+                        .font(Theme.ui(11.5))
+                        .foregroundStyle(Theme.fg2)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(hovered ? Theme.selected : .clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .onHover { hovered = $0 }
+    }
+
+    @ViewBuilder private var glyph: some View {
+        switch item.kind {
+        case .agentBlocked: StateGlyph(state: .blocked, size: 12)
+        case .agentAsking: StateGlyph(state: .asking, size: 12)
+        case .agentDone: StateGlyph(state: .done, size: 12)
+        case .prApproved:
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(Theme.done)
+        case .prChangesRequested:
+            Image(systemName: "exclamationmark.circle.fill").font(.system(size: 12)).foregroundStyle(Theme.block)
+        case .prCommented:
+            Image(systemName: "bubble.left.fill").font(.system(size: 11)).foregroundStyle(Theme.busy)
+        case .prFailing:
+            Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(Theme.err)
+        case .prConflicted:
+            Image(systemName: "arrow.triangle.merge").font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.err)
         }
     }
 }

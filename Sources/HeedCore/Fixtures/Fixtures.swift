@@ -298,7 +298,9 @@ public enum Fixtures {
             body: "Sends chat image uploads through the Kibana base path with the xsrf header, so they work behind a reverse proxy.\nCloses #299433.",
             author: "you", baseBranch: "main", headBranch: "299433-fix-image-upload-403", additions: 82, deletions: 4,
             commitCount: 3, headSHA: "a91e3d0",
-            reviews: [PullDetail.Review(author: "reviewer", state: "CHANGES_REQUESTED")],
+            reviews: [PullDetail.Review(
+                author: "reviewer", state: "CHANGES_REQUESTED", submittedAt: Clock.now.addingTimeInterval(-18 * 60)
+            )],
             threads: [
                 ReviewThread(
                     id: "T1", isResolved: false, path: "x-pack/platform/plugins/shared/onechat/public/upload_image.ts",
@@ -309,12 +311,13 @@ public enum Fixtures {
                         "-  const response = await fetch(url, { method: 'POST', body: file });",
                         "+  const response = await fetch(url, { method: 'POST', body: file, headers, credentials: 'same-origin' });",
                     ],
-                    replies: 0, url: nil
+                    replies: 0, url: nil, updatedAt: Clock.now.addingTimeInterval(-18 * 60)
                 ),
                 ReviewThread(
                     id: "T2", isResolved: false,
                     path: "x-pack/platform/plugins/shared/onechat/public/upload_image.test.ts", line: 2,
-                    author: "reviewer", body: "Please cover a 403 from the proxy too.", diff: [], replies: 0, url: nil
+                    author: "reviewer", body: "Please cover a 403 from the proxy too.", diff: [], replies: 0, url: nil,
+                    updatedAt: Clock.now.addingTimeInterval(-17 * 60)
                 ),
             ],
             failingChecks: [PullDetail.FailingCheck(
@@ -351,7 +354,11 @@ public enum Fixtures {
                 ref: PullRef(repo: kibana, number: number), title: title, body: "", author: author,
                 baseBranch: "main", headBranch: branch, additions: 20, deletions: 3, commitCount: 1,
                 headSHA: "b\(number)",
-                reviews: review.map { [PullDetail.Review(author: "reviewer", state: $0)] } ?? [], threads: [],
+                reviews: review.map {
+                    [PullDetail.Review(
+                        author: "reviewer", state: $0, submittedAt: Clock.now.addingTimeInterval(-12 * 60)
+                    )]
+                } ?? [], threads: [],
                 failingChecks: [], checks: checks, closes: [], fetchedAt: Clock.now
             )
             detail.state = prState
@@ -370,7 +377,7 @@ public enum Fixtures {
             ),
             detail(
                 298_901, "[Agent Builder] Keep scroll position on new messages", "298760-keep-scroll",
-                author: "you", mergeable: "CONFLICTING", state: "DIRTY", checks: CheckSummary(passed: 3),
+                author: "you", mergeable: "MERGEABLE", state: "CLEAN", checks: CheckSummary(passed: 3),
                 review: "APPROVED"
             ),
             detail(

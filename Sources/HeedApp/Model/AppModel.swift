@@ -80,6 +80,8 @@ final class AppModel {
     private(set) var usage: [String: TaskUsage] = [:]
     /// Reviewed Diff tab files per task: task id → (file path → diff fingerprint when marked reviewed).
     private(set) var diffReviewed: [String: [String: String]] = [:]
+    /// Last time each PR (`org/name#n`) was viewed, so newer reviewer responses show as unread.
+    private(set) var pullSeenAt: [String: Date] = [:]
     private(set) var list = TaskList([])
     private(set) var settings: WorkSettings
     private(set) var config = HeedConfig.default
@@ -990,6 +992,7 @@ final class AppModel {
         tagColors = domain.tagColors
         usage = domain.usage
         diffReviewed = domain.diffReviewed
+        pullSeenAt = domain.pullSeenAt
         cursor = min(cursor, max(list.ordered.count - 1, 0))
     }
 
@@ -1014,6 +1017,7 @@ final class AppModel {
         if after.agents != before.agents { agents = after.agents }
         if after.usage != before.usage { usage = after.usage }
         if after.diffReviewed != before.diffReviewed { diffReviewed = after.diffReviewed }
+        if after.pullSeenAt != before.pullSeenAt { pullSeenAt = after.pullSeenAt }
         if let store { Task { await store.apply(changes) } }
         if kibanaProbed { kibanaStarted(KibanaPage.started(by: changes, in: before.tasks)) }
     }
@@ -1023,7 +1027,8 @@ final class AppModel {
     var currentDomain: Domain {
         Domain(
             tasks: tasks, layouts: layouts, agents: agents, github: github, pullDetails: pullDetails,
-            collapsed: collapsed, tagColors: tagColors, usage: usage, diffReviewed: diffReviewed
+            collapsed: collapsed, tagColors: tagColors, usage: usage, diffReviewed: diffReviewed,
+            pullSeenAt: pullSeenAt
         )
     }
 
@@ -2554,6 +2559,7 @@ final class AppModel {
         clickedOutsideTerminal()
         overlay = .pullPage
         pullPage = ref
+        markPullSeen(ref)
     }
 
     /// ⎋, `go`, a click beside the panel. Its page stays loaded for next time.
@@ -2605,6 +2611,7 @@ final class AppModel {
         }
         overlayPull = pull
         overlay = .pr
+        markPullSeen(pull)
         fetchDetail(pull)
     }
 
@@ -2680,7 +2687,55 @@ final class AppModel {
 
     /// The task's PR tag on its sidebar row.
     func pullTag(of task: WorkTask) -> PullTag? {
-        task.pull.map { PullTag.of($0, pull: github.pull($0), detail: pullDetails[$0.description]) }
+        task.pull.map { ref in
+            PullTag.of(
+                ref, pull: github.pull(ref), detail: pullDetails[ref.description], seenAt: pullSeenAt[ref.description]
+            )
+        }
+    }
+
+    /// Actionable "What's new" items scoped to live tasks and their tracked PRs.
+    var activityItems: [ActivityItem] {
+        ActivityFeed.items(
+            tasks: tasks, layouts: layouts, agents: agents, pullDetails: pullDetails, pullSeenAt: pullSeenAt
+        )
+    }
+
+    /// Records that the user viewed PR `ref` so its unread badge and feed items clear until something new arrives.
+    func markPullSeen(_ ref: PullRef) {
+        let now = max(Clock.now, pullDetails[ref.description]?.fetchedAt ?? .distantPast)
+        commit(.pullsSeen([ref.description: now]))
+    }
+
+    /// Jumps to the task (and opens its PR panel for PR items), clearing the unread state for that item.
+    func openActivity(_ item: ActivityItem) {
+        view = .tasks
+        select(taskID: item.taskID)
+        if let ref = item.pullRef {
+            markPullSeen(ref)
+            showPullPage(ref)
+        } else {
+            acknowledgeDone(in: item.taskID)
+        }
+    }
+
+    /// Marks every unread `.done` agent and every tracked PR's current activity as seen.
+    func markAllActivityRead() {
+        var edits: [DomainChange] = []
+        for task in list.live {
+            for pane in layouts[task.id]?.panes ?? [] where pane.role == .agent {
+                if var agent = agents[pane.id], agent.acknowledgeDone() {
+                    edits.append(.agentChanged(pane: pane.id, agent))
+                }
+            }
+        }
+        var seen: [String: Date] = [:]
+        for task in list.live {
+            guard let ref = task.pull else { continue }
+            seen[ref.description] = max(Clock.now, pullDetails[ref.description]?.fetchedAt ?? .distantPast)
+        }
+        if !seen.isEmpty { edits.append(.pullsSeen(seen)) }
+        commit(edits)
     }
 
     /// A click on a row's tag: Kibana, the PR and the issue open as a new page in that task, the note as its note tab.

@@ -36,8 +36,9 @@ public enum TaskTag: Hashable, Sendable {
     }
 }
 
-/// A task's PR on its sidebar row: the number, colored by where the PR is (draft, open, merged, closed), and the CI or
-/// review mark before it only when there is something to act on.
+/// A task's PR on its sidebar row: the number, colored by where the PR is (draft, open, merged, closed), approval
+/// checkmark when approved, unread dot when a reviewer replied/approved since you last viewed it, and the CI or review
+/// alert when there is something to act on.
 public struct PullTag: Hashable, Sendable {
     public enum State: String, Hashable, Sendable {
         case draft, open, merged, closed
@@ -52,15 +53,29 @@ public struct PullTag: Hashable, Sendable {
     /// Failing checks, a conflict (or behind), open threads or changes requested; nil for anything calmer, and for a
     /// merged or closed PR.
     public let alert: PullStatus?
+    /// True when an open PR has been approved (and has no outstanding change requests).
+    public let approved: Bool
+    /// True when a human reviewer approved, requested changes, or commented since `seenAt`.
+    public let hasUnread: Bool
+    /// Short human-readable summary of the latest reviewer activity or approval, for the tooltip.
+    public let summary: String?
 
-    public init(number: Int, state: State?, alert: PullStatus? = nil) {
+    public init(
+        number: Int, state: State?, alert: PullStatus? = nil, approved: Bool = false, hasUnread: Bool = false,
+        summary: String? = nil
+    ) {
         self.number = number
         self.state = state
         self.alert = alert
+        self.approved = approved
+        self.hasUnread = hasUnread
+        self.summary = summary
     }
 
     /// From the sync's summary (`pull`) and the fetched details, the details first as `PullStatus` reads them.
-    public static func of(_ ref: PullRef, pull: PullRequest?, detail: PullDetail?) -> PullTag {
+    public static func of(
+        _ ref: PullRef, pull: PullRequest?, detail: PullDetail?, seenAt: Date? = nil
+    ) -> PullTag {
         let state: State? = if pull?.state == .merged || detail?.state == "MERGED" {
             .merged
         } else if pull?.state == .closed || detail?.state == "CLOSED" {
@@ -77,7 +92,23 @@ public struct PullTag: Hashable, Sendable {
         var ready = detail
         ready?.isDraft = false
         let status = PullStatus.of(pull: pull, detail: ready)
-        return PullTag(number: ref.number, state: state, alert: status.isAlert ? status : nil)
+        let approved = state == .open && (detail?.isApproved ?? (pull?.review == .approved))
+        let unread = detail?.reviewerActivity(since: seenAt) ?? []
+        let summary: String? = if let latest = unread.first {
+            switch latest.kind {
+            case .approved: "approved by @\(latest.author)"
+            case .changesRequested: "changes requested by @\(latest.author)"
+            case .commented: "new comment by @\(latest.author)"
+            }
+        } else if approved {
+            "approved"
+        } else {
+            nil
+        }
+        return PullTag(
+            number: ref.number, state: state, alert: status.isAlert ? status : nil,
+            approved: approved, hasUnread: !unread.isEmpty, summary: summary
+        )
     }
 }
 
