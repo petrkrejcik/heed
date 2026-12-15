@@ -25,7 +25,7 @@ struct StateGlyph: View {
         case .working:
             Spinner(size: size)
         case .idle:
-            Circle().strokeBorder(Theme.fg3, lineWidth: 1.5)
+            Circle().strokeBorder(Theme.fg2, lineWidth: 1.5)
         case .blocked:
             RoundedRectangle(cornerRadius: 2).fill(Theme.block)
                 .rotationEffect(.degrees(45)).scaleEffect(0.78)
@@ -39,26 +39,41 @@ struct StateGlyph: View {
         case .limited:
             Circle().strokeBorder(Theme.block, style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
         case .exited:
-            RoundedRectangle(cornerRadius: 2).strokeBorder(Theme.fg2, lineWidth: 1.5)
+            RoundedRectangle(cornerRadius: 2).strokeBorder(Theme.dim.opacity(0.65), lineWidth: 1.25)
         }
+    }
+}
+
+/// Quiet dot for a task with no agent running, so live agents stand out when scanning the sidebar.
+struct NoAgentGlyph: View {
+    var size: CGFloat = 12
+
+    var body: some View {
+        Circle()
+            .fill(Theme.dim.opacity(0.45))
+            .frame(width: 4, height: 4)
+            .frame(width: size, height: size)
+            .accessibilityLabel("no agent")
     }
 }
 
 /// The working spinner. Driven by the render clock rather than a repeating animation, so it costs nothing when the
 /// window is hidden.
-private struct Spinner: View {
+struct Spinner: View {
     let size: CGFloat
+    var color: Color = Theme.busy
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30)) { context in
             let angle = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360
             ZStack {
-                Circle().stroke(Theme.busy.opacity(0.3), lineWidth: 2)
-                Circle().trim(from: 0, to: 0.25).stroke(Theme.busy, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                Circle().stroke(color.opacity(0.3), lineWidth: 2)
+                Circle().trim(from: 0, to: 0.25).stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                     .rotationEffect(.degrees(angle))
             }
             .padding(1)
         }
+        .frame(width: size, height: size)
     }
 }
 

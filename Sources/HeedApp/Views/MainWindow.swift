@@ -126,19 +126,36 @@ struct TitleBar: View {
             let between = width - leftWidth - rightWidth - 2 * gap
             ZStack {
                 HStack(spacing: 0) {
-                    HStack(spacing: 0) {
+                    HStack(spacing: 6) {
                         // Room for the window's own traffic lights.
                         Color.clear.frame(width: 60, height: 1)
-                        if model.view != .tasks {
+                        if model.view == .tasks {
+                            TitleBarToggle(
+                                systemImage: "sidebar.left",
+                                active: !model.sidebarCollapsed,
+                                label: "Toggle sidebar",
+                                key: "zs"
+                            ) { model.toggleSidebar() }
+                        } else {
                             views(compact: compact)
                         }
                     }
                     .fixedSize()
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { leftWidth = $0 }
                     Spacer(minLength: 0)
-                    HStack(spacing: compact ? 10 : 16) { status(compact: compact) }
-                        .fixedSize()
-                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rightWidth = $0 }
+                    HStack(spacing: compact ? 10 : 14) {
+                        status(compact: compact)
+                        if model.view == .tasks {
+                            TitleBarToggle(
+                                systemImage: "sidebar.right",
+                                active: model.inspectorVisible,
+                                label: "Toggle inspector",
+                                key: "zi"
+                            ) { model.toggleInspector() }
+                        }
+                    }
+                    .fixedSize()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rightWidth = $0 }
                 }
                 if centred >= 160 {
                     crumb.frame(maxWidth: centred)
@@ -206,14 +223,21 @@ struct TitleBar: View {
             HStack(spacing: 6) {
                 // The repo and the branch or number stay whole; the title gives way.
                 if let lead = context.lead {
-                    Text(lead).foregroundStyle(Theme.fg2).fixedSize()
-                    Text("/").foregroundStyle(Theme.dim).fixedSize()
+                    Text(lead).font(Theme.mono(12)).foregroundStyle(Theme.fg2).fixedSize()
+                    Text("/").font(Theme.mono(12)).foregroundStyle(Theme.dim).fixedSize()
                 }
-                Text(context.main).fontWeight(.medium).foregroundStyle(Theme.fg).truncationMode(.middle)
+                Text(context.main)
+                    .font(Theme.ui(13, weight: .medium))
+                    .foregroundStyle(Theme.fg)
+                    .truncationMode(.middle)
                     .layoutPriority(1)
-                if let detail = context.detail { Text(detail).foregroundStyle(Theme.fg3).truncationMode(.tail) }
+                if let detail = context.detail {
+                    Text(detail)
+                        .font(Theme.mono(12))
+                        .foregroundStyle(Theme.fg3)
+                        .truncationMode(.tail)
+                }
             }
-            .font(Theme.mono(12))
             .lineLimit(1)
             .clipped()
         }
@@ -238,6 +262,29 @@ struct TitleBar: View {
                 .onTapGesture { model.perform(CommandInvocation(name: view.command)) }
             }
         }
+    }
+}
+
+private struct TitleBarToggle: View {
+    let systemImage: String
+    let active: Bool
+    let label: String
+    let key: String
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 13))
+                .foregroundStyle(active ? Theme.fg2 : Theme.fg3)
+                .frame(width: 26, height: 24)
+                .background(RoundedRectangle(cornerRadius: 5).fill(hovered ? Theme.selected : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help("\(label) (\(key))")
     }
 }
 
@@ -292,10 +339,13 @@ struct StatusBar: View {
                     .padding(.horizontal, 12)
                 }
                 if let flash = model.flash {
-                    Text(flash).foregroundStyle(Theme.block).lineLimit(1).truncationMode(.middle).padding(
-                        .horizontal,
-                        12
-                    )
+                    HStack(spacing: 6) {
+                        if flash.hasSuffix("…") || flash.hasSuffix("...") {
+                            Spinner(size: 10, color: Theme.block)
+                        }
+                        Text(flash).foregroundStyle(Theme.block).lineLimit(1).truncationMode(.middle)
+                    }
+                    .padding(.horizontal, 12)
                 } else if let problem = model.configProblems.first {
                     Text("config.toml: \(problem.description)").foregroundStyle(Theme.err).lineLimit(1).padding(
                         .horizontal,

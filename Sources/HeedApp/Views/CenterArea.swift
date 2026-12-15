@@ -23,18 +23,10 @@ struct CenterArea: View {
                     }
                 }
                 .shotRegion(.panes)
+            } else if let task = model.currentTask {
+                EmptyTaskCenter(task: task)
             } else {
-                VStack(spacing: 0) {
-                    HStack(spacing: 0) {
-                        Spacer()
-                        StripHints()
-                    }
-                    .frame(height: 36)
-                    .background(Theme.bg2)
-                    .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
-                    .shotRegion(.tabStrip)
-                    EmptyCenter()
-                }
+                EmptyCenter()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -146,7 +138,6 @@ private struct TabStrip: View {
                         .onChange(of: group.active?.id) { reveal(proxy) }
                 }
             }
-            if topRight { StripHints() }
         }
         .frame(height: 36)
         .background(Theme.bg2)
@@ -237,18 +228,6 @@ private struct TabStrip: View {
             Image(systemName: "photo").font(.system(size: 10))
         case .shell:
             EmptyView()
-        }
-    }
-}
-
-/// The inspector button at the strip's right end, while the inspector is hidden.
-private struct StripHints: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        if !model.inspectorVisible {
-            CollapseButton(systemImage: "sidebar.right", key: "zi") { model.toggleInspector() }
-                .padding(.horizontal, 14)
         }
     }
 }
@@ -402,14 +381,68 @@ private struct StoppedAgent: View {
     }
 }
 
+/// Shown when a task is selected but has no open panes or tabs yet.
+private struct EmptyTaskCenter: View {
+    @Environment(AppModel.self) private var model
+    let task: WorkTask
+
+    var body: some View {
+        VStack(spacing: 14) {
+            VStack(spacing: 4) {
+                Text(task.title)
+                    .font(Theme.ui(15, weight: .medium))
+                    .foregroundStyle(Theme.fg)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                Text("No tabs open")
+                    .font(Theme.ui(12))
+                    .foregroundStyle(Theme.fg3)
+            }
+            HStack(spacing: 14) {
+                launchAction(command: "tab.agent", fallbackKey: "gc", label: "agent")
+                launchAction(command: "tab.new", fallbackKey: "gt", label: "shell")
+                if task.notePath != nil {
+                    launchAction(command: "tab.note", fallbackKey: "gn", label: "note")
+                }
+                if !task.isScratch {
+                    launchAction(command: "tab.diff", fallbackKey: "gd", label: "diff")
+                }
+            }
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func launchAction(command: String, fallbackKey: String, label: String) -> some View {
+        Button { model.perform(CommandInvocation(name: command)) } label: {
+            HStack(spacing: 6) {
+                KeyCap(text: model.keyCap(for: command) ?? fallbackKey)
+                Text(label).font(Theme.ui(12.5)).foregroundStyle(Theme.fg2)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.bg2))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Theme.line))
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+    }
+}
+
 private struct EmptyCenter: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
         VStack(spacing: 10) {
             Text("No task").font(Theme.ui(15, weight: .medium))
-            HStack(spacing: 6) {
-                KeyCap(text: "o")
-                Text("new task").foregroundStyle(Theme.fg3)
+            Button { model.perform(CommandInvocation(name: "task.new")) } label: {
+                HStack(spacing: 6) {
+                    KeyCap(text: model.keyCap(for: "task.new") ?? "o")
+                    Text("new task").foregroundStyle(Theme.fg3)
+                }
             }
+            .buttonStyle(.plain)
+            .pointerStyle(.link)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

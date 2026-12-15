@@ -182,14 +182,37 @@ enum WebTheme {
 }
 
 extension Theme {
-    /// A note tag's pill as the vault's Tag Colors plugin paints it on the Kanban (its light theme, as Petr's Obsidian
-    /// is): `hsl(hue 65% 88%)` behind `hsl(hue 55% 25%)`. A tag it has not coloured yet is grey.
-    static func tagBackground(hue: Int?) -> Color {
-        hue.map { Color(hue: Double($0), saturation: 0.65, lightness: 0.88) } ?? Theme.bg3
+    /// A note tag's Kanban hue as a crisp dot, adaptive to light and dark appearances.
+    static func tagDot(hue: Int?) -> Color {
+        guard let hue else { return Theme.fg3 }
+        let angle = Double(hue)
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.isDark
+                ? NSColor(Color(hue: angle, saturation: 0.65, lightness: 0.62))
+                : NSColor(Color(hue: angle, saturation: 0.62, lightness: 0.46))
+        })
     }
 
+    /// A note tag's tinted pill background (used for active filters and the tag picker), adaptive to light and dark.
+    static func tagBackground(hue: Int?) -> Color {
+        guard let hue else { return Theme.bg3 }
+        let angle = Double(hue)
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.isDark
+                ? NSColor(Color(hue: angle, saturation: 0.30, lightness: 0.21))
+                : NSColor(Color(hue: angle, saturation: 0.35, lightness: 0.91))
+        })
+    }
+
+    /// A note tag's tinted pill text, adaptive to light and dark.
     static func tagText(hue: Int?) -> Color {
-        hue.map { Color(hue: Double($0), saturation: 0.55, lightness: 0.25) } ?? Theme.fg2
+        guard let hue else { return Theme.fg2 }
+        let angle = Double(hue)
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.isDark
+                ? NSColor(Color(hue: angle, saturation: 0.48, lightness: 0.78))
+                : NSColor(Color(hue: angle, saturation: 0.42, lightness: 0.28))
+        })
     }
 }
 
