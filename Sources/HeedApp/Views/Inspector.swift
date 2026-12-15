@@ -239,7 +239,7 @@ private struct LinkCard: View {
                     .background(RoundedRectangle(cornerRadius: 4).fill(tint.opacity(0.16)))
             }
         }
-        Text(known?.title ?? "issue \(ref.repo.slug)#\(ref.number)")
+        Text(verbatim: known?.title ?? "issue \(ref.repo.slug)#\(ref.number)")
             .font(Theme.ui(13, weight: .medium))
             .foregroundStyle(known == nil ? Theme.fg3 : Theme.fg)
             .lineLimit(2)

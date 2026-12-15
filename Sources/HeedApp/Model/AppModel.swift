@@ -395,7 +395,6 @@ final class AppModel {
         terminalsReady = true
         loadAvatars()
         startKibanaProbe()
-        await offerResume(domain: currentDomain)
         startGitHubSync()
     }
 
