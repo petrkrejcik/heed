@@ -22,12 +22,15 @@ public struct Domain: Hashable, Sendable, Codable {
     public var usage: [String: TaskUsage]
     /// Reviewed Diff tab files per task: task id → (file path → diff fingerprint when marked reviewed).
     public var diffReviewed: [String: [String: String]]
+    /// Last time the user viewed each PR (`org/name#n`), so newer reviewer replies/approvals show as unread.
+    public var pullSeenAt: [String: Date]
 
     public init(
         tasks: [WorkTask] = [], layouts: [String: TaskLayout] = [:], agents: [String: AgentTab] = [:],
         github: GitHubState = GitHubState(), pullDetails: [String: PullDetail] = [:],
         collapsed: Set<TaskGroup> = TaskGroup.collapsedByDefault, tagColors: TagColors = .none,
-        usage: [String: TaskUsage] = [:], diffReviewed: [String: [String: String]] = [:]
+        usage: [String: TaskUsage] = [:], diffReviewed: [String: [String: String]] = [:],
+        pullSeenAt: [String: Date] = [:]
     ) {
         self.tasks = tasks
         self.layouts = layouts
@@ -38,12 +41,13 @@ public struct Domain: Hashable, Sendable, Codable {
         self.tagColors = tagColors
         self.usage = usage
         self.diffReviewed = diffReviewed
+        self.pullSeenAt = pullSeenAt
     }
 
     public static let empty = Domain()
 
     enum CodingKeys: String, CodingKey {
-        case tasks, layouts, agents, github, pullDetails, collapsed, tagColors, usage, diffReviewed
+        case tasks, layouts, agents, github, pullDetails, collapsed, tagColors, usage, diffReviewed, pullSeenAt
     }
 
     /// A cache from before sections collapsed loads with the defaults; a section name this build does not know is
@@ -61,6 +65,7 @@ public struct Domain: Hashable, Sendable, Codable {
         tagColors = try container.decodeIfPresent(TagColors.self, forKey: .tagColors) ?? .none
         usage = try container.decodeIfPresent([String: TaskUsage].self, forKey: .usage) ?? [:]
         diffReviewed = try container.decodeIfPresent([String: [String: String]].self, forKey: .diffReviewed) ?? [:]
+        pullSeenAt = try container.decodeIfPresent([String: Date].self, forKey: .pullSeenAt) ?? [:]
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -74,6 +79,7 @@ public struct Domain: Hashable, Sendable, Codable {
         try container.encode(tagColors, forKey: .tagColors)
         try container.encode(usage, forKey: .usage)
         try container.encode(diffReviewed, forKey: .diffReviewed)
+        try container.encode(pullSeenAt, forKey: .pullSeenAt)
     }
 
     public func task(_ id: String) -> WorkTask? { tasks.first { $0.id == id } }
@@ -107,6 +113,8 @@ public enum DomainChange: Hashable, Sendable, Codable {
     case usageChanged(task: String, TaskUsage)
     /// Reviewed Diff tab files for a task (path → diff fingerprint).
     case diffReviewedChanged(task: String, [String: String])
+    /// User viewed one or more PRs (`org/name#n` → timestamp), clearing their unread reviewer activity.
+    case pullsSeen([String: Date])
 }
 
 public extension Domain {
@@ -156,6 +164,10 @@ public extension Domain {
             usage[task] = value
         case let .diffReviewedChanged(task, value):
             diffReviewed[task] = value.isEmpty ? nil : value
+        case let .pullsSeen(updates):
+            for (ref, at) in updates {
+                pullSeenAt[ref] = max(pullSeenAt[ref] ?? .distantPast, at)
+            }
         }
     }
 

@@ -168,12 +168,13 @@ public enum GitHub {
         ... on StatusContext { context state description targetUrl isRequired(pullRequestNumber: $number) }
       } } } } } }
       reviews(last: 30) { nodes { author { login } state submittedAt commit { oid } } }
+      comments(last: 20) { nodes { author { login } body createdAt url } }
       timelineItems(itemTypes: [CROSS_REFERENCED_EVENT], last: 20) { nodes { ... on CrossReferencedEvent {
         source { ... on PullRequest { number title state createdAt author { login } repository { nameWithOwner } } }
       } } }
       closingIssuesReferences(first: 10) { nodes { number repository { nameWithOwner } } }
       reviewThreads(first: 100) { nodes { id isResolved path line
-        comments(first: 30) { totalCount nodes { author { login } body diffHunk url } } } }
+        comments(first: 30) { totalCount nodes { author { login } body diffHunk url createdAt } } } }
     } } }
     """
 
@@ -415,14 +416,19 @@ public enum GitHub {
         let threads = threadNodes.compactMap { thread -> ReviewThread? in
             guard let id = thread["id"] as? String else { return nil }
             let comments = thread["comments"] as? [String: Any]
-            let first = (comments?["nodes"] as? [[String: Any]])?.first
+            let commentNodes = (comments?["nodes"] as? [[String: Any]]) ?? []
+            let first = commentNodes.first
+            let last = commentNodes.last
             let hunk = (first?["diffHunk"] as? String ?? "").split(separator: "\n", omittingEmptySubsequences: false)
             return ReviewThread(
                 id: id, isResolved: thread["isResolved"] as? Bool ?? false, path: thread["path"] as? String ?? "",
                 line: thread["line"] as? Int,
                 author: (first?["author"] as? [String: Any])?["login"] as? String ?? "ghost",
                 body: first?["body"] as? String ?? "", diff: hunk.suffix(6).map(String.init),
-                replies: max((comments?["totalCount"] as? Int ?? 1) - 1, 0), url: first?["url"] as? String
+                replies: max((comments?["totalCount"] as? Int ?? 1) - 1, 0), url: first?["url"] as? String,
+                updatedAt: (last?["createdAt"] as? String).map { date($0) },
+                lastAuthor: (last?["author"] as? [String: Any])?["login"] as? String,
+                lastBody: last?["body"] as? String
             )
         }
         let reviewNodes = ((node["reviews"] as? [String: Any])?["nodes"] as? [[String: Any]]) ?? []
@@ -459,6 +465,16 @@ public enum GitHub {
         detail.reviewDecision = node["reviewDecision"] as? String
         detail.requiredChecks = contexts.filter { $0["isRequired"] as? Bool == true }
             .compactMap { ($0["name"] ?? $0["context"]) as? String }
+        let commentNodes = ((node["comments"] as? [String: Any])?["nodes"] as? [[String: Any]]) ?? []
+        let comments = commentNodes.compactMap { comment -> PullDetail.Comment? in
+            guard let author = (comment["author"] as? [String: Any])?["login"] as? String else { return nil }
+            return PullDetail.Comment(
+                author: author, body: comment["body"] as? String ?? "",
+                createdAt: (comment["createdAt"] as? String).map { date($0) },
+                url: comment["url"] as? String
+            )
+        }
+        detail.comments = comments
         let crossReferences = ((node["timelineItems"] as? [String: Any])?["nodes"] as? [[String: Any]]) ?? []
         detail.references = crossReferences.compactMap { event -> PullDetail.Reference? in
             guard let source = event["source"] as? [String: Any], let number = source["number"] as? Int,

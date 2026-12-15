@@ -339,10 +339,25 @@ struct PullTagMark: View {
             .padding(.vertical, 1.5)
             .background(Capsule().fill(background))
             .overlay(Capsule().strokeBorder(border, lineWidth: 0.75))
-            ZStack {
-                if let alert = tag.alert { PullMark(status: alert, compact: true) }
+            .overlay(alignment: .topTrailing) {
+                if tag.hasUnread {
+                    Circle()
+                        .fill(Theme.busy)
+                        .frame(width: 6, height: 6)
+                        .overlay(Circle().stroke(Theme.bg2, lineWidth: 1))
+                        .offset(x: 1.5, y: -1.5)
+                }
             }
-            .frame(width: 9, alignment: .leading)
+            ZStack {
+                if let alert = tag.alert {
+                    PullMark(status: alert, compact: true)
+                } else if tag.approved {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(Theme.done)
+                }
+            }
+            .frame(width: 10, alignment: .leading)
         }
         .fixedSize()
         .help(help)
@@ -376,8 +391,10 @@ struct PullTagMark: View {
     }
 
     private var help: String {
-        let alert = tag.alert.map { " · " + PullMark(status: $0).text } ?? ""
-        return "PR #\(tag.number) \(tag.state?.label ?? "not synced yet")\(alert). Click to open it."
+        var parts = ["PR #\(tag.number) \(tag.state?.label ?? "not synced yet")"]
+        if let summary = tag.summary { parts.append(summary) }
+        if let alert = tag.alert { parts.append(PullMark(status: alert).text) }
+        return parts.joined(separator: " · ") + ". Click to open it."
     }
 }
 
