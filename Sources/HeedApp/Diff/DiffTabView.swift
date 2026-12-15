@@ -1,8 +1,9 @@
 import HeedCore
 import SwiftUI
 
-/// A Diff tab: the scope and the view mode on top, the changed files as a folder tree on the left, the file you are
-/// on on the right in the web view (CodeMirror's merge view, `Resources/diff`). Read only; every key is Heed's.
+/// A Diff tab: the scope and the view mode on top, the changed files on the left (grouped by `plugin · Layer` or as a
+/// folder tree), and the grounded file diff on the right in the web view (CodeMirror's merge view, `Resources/diff`).
+/// Read only; every key is Heed's.
 struct DiffTabView: View {
     @Environment(AppModel.self) private var model
     let pane: PaneSpec
@@ -27,7 +28,6 @@ struct DiffTabView: View {
                     DiffFileView(pane: pane, review: review)
                 }
             }
-            DiffFooter()
         }
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .clipped()
@@ -164,8 +164,7 @@ struct Segment: View {
     }
 }
 
-/// The changed files as VS Code's source control tree: folders (a chain of single folders on one row) fold with a
-/// click; each file has a reviewed checkbox, its status letter, the staged dot and its added and removed lines.
+/// The changed files: grouped by `plugin · Layer` with human-friendly exported names, or as a classic folder tree.
 private struct DiffFileList: View {
     @Environment(AppModel.self) private var model
     let pane: PaneSpec
@@ -178,7 +177,6 @@ private struct DiffFileList: View {
         let relevant = review.relevantFiles(hideTests: hideTests)
         let reviewedCount = review.reviewedCount(reviewed: reviewed, hideTests: hideTests)
         let testCount = review.testFileCount()
-        let visibleTree = review.visibleTree(reviewed: reviewed, hideTests: hideTests)
         VStack(alignment: .leading, spacing: 0) {
             if showsCommits {
                 header("Commits", key: model.keyLabel(for: "diff.commit"))
@@ -202,35 +200,10 @@ private struct DiffFileList: View {
             }
             ListScroll {
                 ListStack(alignment: .leading, spacing: 0) {
-                    ForEach(visibleTree.rows(collapsed: review.collapsed)) { row in
-                        let reviewStatus: FileReviewStatus? = switch row.kind {
-                        case .folder: nil
-                        case let .file(file): reviewed.status(of: file)
-                        }
-                        DiffTreeRow(
-                            row: row,
-                            selected: row.id == "file:\(review.selected ?? "")",
-                            reviewStatus: reviewStatus,
-                            toggleReviewed: { path in model.toggleDiffFileReviewed(path, paneID: pane.id) }
-                        )
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            switch row.kind {
-                            case .folder: model.toggleDiffFolder(row.id, paneID: pane.id)
-                            case let .file(file): model.selectDiffFile(file.path, paneID: pane.id)
-                            }
-                        }
-                        .rightClickMenu {
-                            switch row.kind {
-                            case .folder: model.rightClickDiffFolder(paneID: pane.id)
-                            case let .file(file): model.rightClickDiffFile(file.path, paneID: pane.id)
-                            }
-                        } _: {
-                            switch row.kind {
-                            case let .folder(name, _): model.diffFolderMenu(row.id, label: name, paneID: pane.id)
-                            case let .file(file): model.diffFileMenu(file, paneID: pane.id)
-                            }
-                        }
+                    if model.diffGrouped {
+                        groupedRows(reviewed: reviewed, hideTests: hideTests)
+                    } else {
+                        treeRows(reviewed: reviewed, hideTests: hideTests)
                     }
                 }
                 .padding(.bottom, 8)
@@ -259,6 +232,73 @@ private struct DiffFileList: View {
         .onTapGesture { model.clickedDiff(pane.id) }
     }
 
+    @ViewBuilder
+    private func groupedRows(reviewed: ReviewedFiles, hideTests: Bool) -> some View {
+        let groups = review.visibleGroups(reviewed: reviewed, hideTests: hideTests)
+        ForEach(groups) { group in
+            let open = !review.collapsedGroups.contains(group.id)
+            DiffGroupHeaderRow(group: group, open: open)
+                .contentShape(Rectangle())
+                .onTapGesture { model.toggleDiffGroup(group.id, paneID: pane.id) }
+            if open {
+                ForEach(group.files) { file in
+                    let ctx = review.context(for: file)
+                    DiffFileItemRow(
+                        file: file,
+                        label: ctx.displayName,
+                        depth: 0,
+                        selected: file.path == review.selected,
+                        reviewStatus: reviewed.status(of: file),
+                        toggleReviewed: { path in model.toggleDiffFileReviewed(path, paneID: pane.id) }
+                    )
+                    .help(file.path)
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.selectDiffFile(file.path, paneID: pane.id) }
+                    .rightClickMenu {
+                        model.rightClickDiffFile(file.path, paneID: pane.id)
+                    } _: {
+                        model.diffFileMenu(file, paneID: pane.id)
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func treeRows(reviewed: ReviewedFiles, hideTests: Bool) -> some View {
+        let visibleTree = review.visibleTree(reviewed: reviewed, hideTests: hideTests)
+        ForEach(visibleTree.rows(collapsed: review.collapsed)) { row in
+            switch row.kind {
+            case let .folder(name, open):
+                DiffFolderRow(name: name, open: open, depth: row.depth)
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.toggleDiffFolder(row.id, paneID: pane.id) }
+                    .rightClickMenu {
+                        model.rightClickDiffFolder(paneID: pane.id)
+                    } _: {
+                        model.diffFolderMenu(row.id, label: name, paneID: pane.id)
+                    }
+            case let .file(file):
+                DiffFileItemRow(
+                    file: file,
+                    label: (file.path as NSString).lastPathComponent,
+                    depth: row.depth,
+                    selected: file.path == review.selected,
+                    reviewStatus: reviewed.status(of: file),
+                    toggleReviewed: { path in model.toggleDiffFileReviewed(path, paneID: pane.id) }
+                )
+                .help(file.path)
+                .contentShape(Rectangle())
+                .onTapGesture { model.selectDiffFile(file.path, paneID: pane.id) }
+                .rightClickMenu {
+                    model.rightClickDiffFile(file.path, paneID: pane.id)
+                } _: {
+                    model.diffFileMenu(file, paneID: pane.id)
+                }
+            }
+        }
+    }
+
     private var showsCommits: Bool {
         switch review.scope {
         case .committed, .commit: !review.commits.isEmpty
@@ -277,10 +317,28 @@ private struct DiffFileList: View {
             } else {
                 Text("\(total)").font(Theme.mono(10.5)).foregroundStyle(Theme.fg3)
             }
+            Spacer(minLength: 4)
+            groupModeToggle
         }
         .padding(.horizontal, 12)
         .padding(.top, 10)
         .padding(.bottom, 6)
+    }
+
+    private var groupModeToggle: some View {
+        Button { model.setDiffGrouped(!model.diffGrouped) } label: {
+            Text(model.diffGrouped ? "Grouped" : "Tree")
+                .font(Theme.ui(10, weight: .medium))
+                .foregroundStyle(Theme.fg2)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1.5)
+                .background(Capsule().fill(Theme.bg3))
+                .overlay(Capsule().strokeBorder(Theme.line))
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .fixedSize()
+        .help("Switch between plugin · layer groups and folder tree (\(model.keyText(for: "diff.group.toggle")))")
     }
 
     private func filterBar(testCount: Int, hideTests: Bool, reviewedCount: Int) -> some View {
@@ -356,60 +414,106 @@ private struct DiffFileList: View {
     }
 }
 
-private struct DiffTreeRow: View {
-    let row: DiffTree.Row
-    let selected: Bool
-    var reviewStatus: FileReviewStatus?
-    var toggleReviewed: (String) -> Void = { _ in }
+private struct DiffGroupHeaderRow: View {
+    let group: DiffFileGroup
+    let open: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: open ? "chevron.down" : "chevron.right")
+                .font(.system(size: 8.5, weight: .semibold))
+                .foregroundStyle(Theme.fg3)
+                .frame(width: 9)
+            Text(group.plugin)
+                .font(Theme.ui(11, weight: .semibold))
+                .foregroundStyle(Theme.fg2)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(1)
+            if group.layer != .other {
+                LayerBadge(layer: group.layer, compact: true)
+            }
+            Spacer(minLength: 2)
+            Text("\(group.files.count)")
+                .font(Theme.mono(10))
+                .foregroundStyle(Theme.fg3)
+                .fixedSize()
+        }
+        .padding(.horizontal, 9)
+        .padding(.top, 5)
+        .padding(.bottom, 3)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 24, alignment: .leading)
+    }
+}
+
+private struct DiffFolderRow: View {
+    let name: String
+    let open: Bool
+    let depth: Int
 
     var body: some View {
         HStack(spacing: 6) {
-            switch row.kind {
-            case let .folder(name, open):
-                Image(systemName: open ? "chevron.down" : "chevron.right")
-                    .font(.system(size: 8.5, weight: .semibold))
-                    .foregroundStyle(Theme.fg3)
-                    .frame(width: 10)
-                Text(name).foregroundStyle(Theme.fg2).lineLimit(1).truncationMode(.head)
-                Spacer(minLength: 0)
-            case let .file(file):
-                let status = reviewStatus ?? .unreviewed
-                Button { toggleReviewed(file.path) } label: {
-                    Image(systemName: reviewIcon(status))
-                        .font(.system(size: 11))
-                        .foregroundStyle(reviewColor(status))
-                        .frame(width: 13, height: 14)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .pointerStyle(.link)
-                .help(reviewHelp(status))
-                Text(file.status.rawValue)
-                    .font(Theme.mono(10.5, weight: .bold))
-                    .foregroundStyle(statusColor(file.status))
-                    .frame(width: 10)
-                Text((file.path as NSString).lastPathComponent)
-                    .foregroundStyle(selected ? Theme.fg : Theme.terminalText)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 4)
-                Circle().fill(file.staged ? Theme.done : .clear).overlay(Circle().strokeBorder(Theme.done))
-                    .frame(width: 6, height: 6)
-                HStack(spacing: 6) {
-                    if file.binary {
-                        Text("bin").foregroundStyle(Theme.fg3)
-                    } else {
-                        Text("+\(file.additions)").foregroundStyle(Theme.done)
-                        if file.deletions > 0 { Text("−\(file.deletions)").foregroundStyle(Theme.err) }
-                    }
-                }
-                .fixedSize()
+            Image(systemName: open ? "chevron.down" : "chevron.right")
+                .font(.system(size: 8.5, weight: .semibold))
+                .foregroundStyle(Theme.fg3)
+                .frame(width: 10)
+            Text(name).foregroundStyle(Theme.fg2).lineLimit(1).truncationMode(.head)
+            Spacer(minLength: 0)
+        }
+        .font(Theme.mono(11.5))
+        .padding(.leading, 12 + CGFloat(depth) * 12)
+        .padding(.trailing, 12)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 22, alignment: .leading)
+        .clipped()
+    }
+}
+
+private struct DiffFileItemRow: View {
+    let file: FileDiff
+    let label: String
+    let depth: Int
+    let selected: Bool
+    let reviewStatus: FileReviewStatus
+    var toggleReviewed: (String) -> Void = { _ in }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Button { toggleReviewed(file.path) } label: {
+                Image(systemName: reviewIcon(reviewStatus))
+                    .font(.system(size: 11))
+                    .foregroundStyle(reviewColor(reviewStatus))
+                    .frame(width: 12, height: 14)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .pointerStyle(.link)
+            .help(reviewHelp(reviewStatus))
+            Text(file.status.rawValue)
+                .font(Theme.mono(10.5, weight: .bold))
+                .foregroundStyle(statusColor(file.status))
+                .frame(width: 9)
+            Text(label)
+                .foregroundStyle(selected ? Theme.fg : Theme.terminalText)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(1)
+            Spacer(minLength: 4)
+            Circle().fill(file.staged ? Theme.done : .clear).overlay(Circle().strokeBorder(Theme.done))
+                .frame(width: 6, height: 6)
+            HStack(spacing: 4) {
+                if file.binary {
+                    Text("bin").foregroundStyle(Theme.fg3)
+                } else {
+                    Text("+\(file.additions)").foregroundStyle(Theme.done)
+                    if file.deletions > 0 { Text("−\(file.deletions)").foregroundStyle(Theme.err) }
+                }
+            }
+            .fixedSize()
         }
         .opacity(reviewStatus == .reviewed ? 0.5 : 1)
         .font(Theme.mono(11.5))
-        .padding(.leading, 12 + CGFloat(row.depth) * 12)
-        .padding(.trailing, 12)
+        .padding(.leading, 9 + CGFloat(depth) * 10)
+        .padding(.trailing, 9)
         .frame(minWidth: 0, maxWidth: .infinity, minHeight: 22, alignment: .leading)
         .clipped()
         .background(selected ? Theme.selected : .clear)
@@ -448,7 +552,35 @@ private struct DiffTreeRow: View {
     }
 }
 
-/// The file you are on: its path and counts, then its diff (or why there is none).
+private struct LayerBadge: View {
+    let layer: DiffFileContext.Layer
+    var compact = false
+
+    var body: some View {
+        let tint = Self.color(for: layer)
+        Text(layer.label)
+            .font(Theme.ui(compact ? 9.5 : 10.5, weight: .semibold))
+            .foregroundStyle(tint)
+            .padding(.horizontal, compact ? 5 : 7)
+            .padding(.vertical, compact ? 1 : 2)
+            .background(Capsule().fill(tint.opacity(0.12)))
+            .overlay(Capsule().strokeBorder(tint.opacity(0.32)))
+            .fixedSize()
+    }
+
+    static func color(for layer: DiffFileContext.Layer) -> Color {
+        switch layer {
+        case .client: Theme.busy
+        case .server: Theme.ask
+        case .common: Theme.hint
+        case .docs: Theme.done
+        case .config, .other: Theme.fg2
+        }
+    }
+}
+
+/// The file you are on: its grounding header (human name, layer, plugin, role, sibling test, in-diff graph & changed
+/// symbols) followed by its diff.
 private struct DiffFileView: View {
     @Environment(AppModel.self) private var model
     let pane: PaneSpec
@@ -462,8 +594,11 @@ private struct DiffFileView: View {
         let testCount = review.testFileCount()
         VStack(alignment: .leading, spacing: 0) {
             if let file = review.selectedFile {
-                header(file, reviewed: reviewed, hideTests: hideTests)
-                if let contents = review.contents, contents.path == file.path {
+                let ctx = review.context(for: file)
+                let matchingContents = review.contents?.path == file.path ? review.contents : nil
+                header(file, context: ctx, reviewed: reviewed, hideTests: hideTests)
+                contextStrip(file, context: ctx, contents: matchingContents)
+                if let contents = matchingContents {
                     if let reason = file.binary ? "Binary file" : contents.unshown {
                         message(
                             reason,
@@ -506,39 +641,223 @@ private struct DiffFileView: View {
         .onTapGesture { model.clickedDiff(pane.id) }
     }
 
-    private func header(_ file: FileDiff, reviewed: ReviewedFiles, hideTests: Bool) -> some View {
-        let folder = (file.path as NSString).deletingLastPathComponent
+    private func header(
+        _ file: FileDiff, context: DiffFileContext, reviewed: ReviewedFiles, hideTests: Bool
+    ) -> some View {
         let status = reviewed.status(of: file)
-        let visible = review.visibleFiles(reviewed: reviewed, hideTests: hideTests)
+        let visible = review.orderedVisibleFiles(reviewed: reviewed, hideTests: hideTests, grouped: model.diffGrouped)
         let position = visible.firstIndex(where: { $0.path == file.path }).map { $0 + 1 } ?? 0
-        return HStack(spacing: 10) {
-            HStack(spacing: 0) {
-                if !folder.isEmpty { Text(folder + "/").foregroundStyle(Theme.fg3) }
-                Text((file.path as NSString).lastPathComponent).foregroundStyle(Theme.fg)
+        return HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 7) {
+                    Text(context.displayName)
+                        .font(Theme.ui(13, weight: .semibold))
+                        .foregroundStyle(Theme.fg)
+                        .fixedSize()
+                        .help(file.path)
+                    if context.layer != .other {
+                        LayerBadge(layer: context.layer)
+                    }
+                    if let plugin = context.plugin {
+                        neutralPill(plugin)
+                    }
+                    if context.role != .docs, context.role != .config {
+                        Text(context.role.label)
+                            .font(Theme.ui(11))
+                            .foregroundStyle(Theme.fg3)
+                            .fixedSize()
+                    }
+                    if let triage = context.triage {
+                        triageBadge(triage)
+                    }
+                    if let siblingTest = context.siblingTestPath,
+                       let testFile = review.files.first(where: { $0.path == siblingTest })
+                    {
+                        siblingButton(
+                            label: "Test +\(testFile.additions)",
+                            help: "Jump to sibling test: \(siblingTest)",
+                            target: siblingTest
+                        )
+                    } else if let siblingSource = context.siblingSourcePath {
+                        let sourceName = review.files.first(where: { $0.path == siblingSource })
+                            .map { review.context(for: $0).displayName } ?? "Source"
+                        siblingButton(
+                            label: "Source · \(sourceName)",
+                            help: "Jump to source file: \(siblingSource)",
+                            target: siblingSource
+                        )
+                    }
+                }
+                .frame(minHeight: 32)
             }
-            .lineLimit(1)
-            .truncationMode(.head)
-            if let old = file.oldPath { Text("from \(old)").foregroundStyle(Theme.fg3).lineLimit(1) }
-            Text("+\(file.additions)").foregroundStyle(Theme.done).fixedSize()
-            Text("−\(file.deletions)").foregroundStyle(Theme.err).fixedSize()
-            Spacer(minLength: 8)
-            if let cursor = review.cursor, cursor.path == file.path, cursor.hunks > 0 {
-                Text(cursor.hunk > 0 ? "hunk \(cursor.hunk)/\(cursor.hunks)" : "\(cursor.hunks) hunks")
-                    .foregroundStyle(Theme.fg3)
-                    .fixedSize()
+            .frame(minWidth: 80, maxWidth: .infinity, alignment: .leading)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    HStack(spacing: 5) {
+                        Text("+\(file.additions)").foregroundStyle(Theme.done)
+                        if file.deletions > 0 { Text("−\(file.deletions)").foregroundStyle(Theme.err) }
+                    }
+                    .font(Theme.mono(11.5))
+                    if let location = review.location {
+                        Text("line \(location.line)")
+                            .font(Theme.mono(11))
+                            .foregroundStyle(Theme.fg3)
+                    }
+                    if position > 0 {
+                        Text("\(position)/\(visible.count)")
+                            .font(Theme.mono(11))
+                            .foregroundStyle(Theme.fg2)
+                    }
+                    reviewedButton(file: file, status: status)
+                }
+                .fixedSize()
+                HStack(spacing: 6) {
+                    if position > 0 {
+                        Text("\(position)/\(visible.count)")
+                            .font(Theme.mono(11))
+                            .foregroundStyle(Theme.fg2)
+                    }
+                    reviewedButton(file: file, status: status)
+                }
+                .fixedSize()
+                reviewedButton(file: file, status: status)
             }
-            if let location = review.location {
-                Text("line \(location.line)").foregroundStyle(Theme.fg3).fixedSize()
-            }
-            if position > 0 {
-                Text("\(position)/\(visible.count)").foregroundStyle(Theme.fg2).fixedSize()
-            }
-            reviewedButton(file: file, status: status)
         }
-        .font(Theme.mono(11.5))
-        .padding(.horizontal, 14)
-        .frame(height: 30)
+        .padding(.horizontal, 12)
+        .frame(height: 32)
+        .background(Theme.pane)
         .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
+    }
+
+    private func contextStrip(
+        _ file: FileDiff, context: DiffFileContext, contents: FileContents?
+    ) -> some View {
+        let symbols = contents.map { DiffContext.changedSymbols(old: $0.old.text, new: $0.new.text) } ?? []
+        let usedBy = context.usedBy.filter { $0 != context.siblingTestPath }
+        let uses = context.uses.filter { $0 != context.siblingSourcePath }
+        let hasChips = !symbols.isEmpty || !usedBy.isEmpty || !uses.isEmpty
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                if !symbols.isEmpty {
+                    HStack(spacing: 5) {
+                        Text("Changed").font(Theme.ui(10.5, weight: .medium)).foregroundStyle(Theme.fg3)
+                        ForEach(symbols) { sym in
+                            Button { model.scrollDiffToLine(sym.line, paneID: pane.id) } label: {
+                                HStack(spacing: 3) {
+                                    Text(sym.name).foregroundStyle(Theme.fg)
+                                    Text(":\(sym.line)").foregroundStyle(Theme.fg3)
+                                }
+                                .font(Theme.mono(10.5))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(RoundedRectangle(cornerRadius: 4).fill(Theme.pane))
+                                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(Theme.line))
+                            }
+                            .buttonStyle(.plain)
+                            .pointerStyle(.link)
+                            .help("Jump to \(sym.name) at line \(sym.line)")
+                        }
+                    }
+                }
+                if !usedBy.isEmpty {
+                    relationChips(title: "Used by", paths: usedBy)
+                }
+                if !uses.isEmpty {
+                    relationChips(title: "Uses", paths: uses)
+                }
+                if hasChips {
+                    Text("·").font(Theme.ui(11)).foregroundStyle(Theme.dim)
+                }
+                HStack(spacing: 0) {
+                    let folder = (file.path as NSString).deletingLastPathComponent
+                    if !folder.isEmpty { Text(folder + "/").foregroundStyle(Theme.fg3) }
+                    Text((file.path as NSString).lastPathComponent).foregroundStyle(Theme.fg2)
+                    if let old = file.oldPath { Text("  from \(old)").foregroundStyle(Theme.fg3) }
+                }
+                .font(Theme.mono(10.5))
+                .help(file.path)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 26)
+        }
+        .frame(height: 26)
+        .background(Theme.paneHeader)
+        .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
+    }
+
+    private func relationChips(title: String, paths: [String]) -> some View {
+        HStack(spacing: 5) {
+            Text(title).font(Theme.ui(10.5, weight: .medium)).foregroundStyle(Theme.fg3)
+            ForEach(paths.prefix(4), id: \.self) { target in
+                let label = review.files.first(where: { $0.path == target })
+                    .map { review.context(for: $0).displayName }
+                    ?? (target as NSString).lastPathComponent
+                Button { model.selectDiffFile(target, paneID: pane.id) } label: {
+                    Text(label)
+                        .font(Theme.ui(10.5, weight: .medium))
+                        .foregroundStyle(Theme.busy)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(Theme.busy.opacity(0.09)))
+                        .overlay(Capsule().strokeBorder(Theme.busy.opacity(0.28)))
+                }
+                .buttonStyle(.plain)
+                .pointerStyle(.link)
+                .help("Open \(target)")
+            }
+            if paths.count > 4 {
+                Text("+\(paths.count - 4)")
+                    .font(Theme.mono(10))
+                    .foregroundStyle(Theme.fg3)
+            }
+        }
+    }
+
+    private func neutralPill(_ text: String) -> some View {
+        Text(text)
+            .font(Theme.mono(10.5))
+            .foregroundStyle(Theme.fg2)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(Theme.bg3))
+            .overlay(Capsule().strokeBorder(Theme.line))
+            .fixedSize()
+    }
+
+    private func triageBadge(_ triage: DiffFileContext.Triage) -> some View {
+        let tint: Color = switch triage {
+        case .newFile: Theme.done
+        case .deletedFile: Theme.err
+        case .reexportsOnly, .typesOnly, .importsOnly: Theme.block
+        }
+        return Text(triage.label)
+            .font(Theme.ui(10, weight: .semibold))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1.5)
+            .background(Capsule().fill(tint.opacity(0.11)))
+            .overlay(Capsule().strokeBorder(tint.opacity(0.32)))
+            .fixedSize()
+    }
+
+    private func siblingButton(label: String, help: String, target: String) -> some View {
+        Button { model.selectDiffFile(target, paneID: pane.id) } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "arrow.left.arrow.right")
+                    .font(.system(size: 8.5, weight: .semibold))
+                Text(label)
+                    .font(Theme.ui(10.5, weight: .medium))
+            }
+            .foregroundStyle(Theme.hint)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(Theme.hint.opacity(0.11)))
+            .overlay(Capsule().strokeBorder(Theme.hint.opacity(0.35)))
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .fixedSize()
+        .help(help)
     }
 
     private func reviewedButton(file: FileDiff, status: FileReviewStatus) -> some View {
@@ -624,41 +943,6 @@ private struct DiffWebArea: View {
             DiffWebPane(paneID: paneID)
                 .onAppear { DiffSurfaces.shared.show(payload, paneID: paneID) }
                 .onChange(of: payload) { _, next in DiffSurfaces.shared.show(next, paneID: paneID) }
-        }
-    }
-}
-
-private struct DiffFooter: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        HStack(spacing: 14) {
-            hint("diff.hunk.next", "diff.hunk.prev", "hunk")
-            hint("diff.file.next", "diff.file.prev", "file")
-            hint("diff.reviewed.toggle", nil, "reviewed")
-            hint("diff.tests.toggle", nil, "tests")
-            hint("diff.ask", nil, "ask the agent")
-            hint("diff.copy", nil, "copy path:line")
-            hint("diff.edit", nil, "open the file")
-            hint("diff.refresh", nil, "read again")
-            Spacer()
-        }
-        .font(Theme.ui(11.5))
-        .lineLimit(1)
-        .padding(.horizontal, 12)
-        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 28, maxHeight: 28, alignment: .leading)
-        .clipped()
-        .background(Theme.paneHeader)
-        .overlay(alignment: .top) { Theme.line.frame(height: 1) }
-    }
-
-    @ViewBuilder private func hint(_ command: String, _ other: String?, _ label: String) -> some View {
-        if let key = model.keyLabel(for: command) {
-            HStack(spacing: 5) {
-                KeyCap(text: other.flatMap { model.keyLabel(for: $0) }.map { "\(key) \($0)" } ?? key)
-                Text(label).foregroundStyle(Theme.fg3)
-            }
-            .fixedSize()
         }
     }
 }

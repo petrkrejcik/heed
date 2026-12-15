@@ -136,7 +136,8 @@ struct DiffReviewedTests {
             return nil
         }
         #expect(fileCommands == [
-            "diff.reviewed.toggle", "diff.edit", "diff.tests.toggle", "diff.reviewed.hide", "diff.reviewed.clear",
+            "diff.reviewed.toggle", "diff.edit", "diff.group.toggle", "diff.tests.toggle", "diff.reviewed.hide",
+            "diff.reviewed.clear",
         ])
 
         let folderMenu = ContextMenus.diffFolder(
@@ -147,7 +148,9 @@ struct DiffReviewedTests {
             if case let .item(item) = entry { return item.command.name }
             return nil
         }
-        #expect(folderCommands == ["diff.reviewed.folder", "diff.tests.toggle", "diff.reviewed.hide"])
+        #expect(folderCommands == [
+            "diff.reviewed.folder", "diff.group.toggle", "diff.tests.toggle", "diff.reviewed.hide",
+        ])
     }
 
     @Test func fileListSidebarWidthUsesDefaultAndRespectsStoredAndCeiling() {

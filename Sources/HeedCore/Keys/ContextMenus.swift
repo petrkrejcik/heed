@@ -139,7 +139,8 @@ public enum ContextMenus {
 
     /// Right-clicking a file in the Diff tab's file tree.
     public static func diffFile(
-        name: String, reviewed: Bool, hideTests: Bool, hideReviewed: Bool, anyReviewed: Bool
+        name: String, reviewed: Bool, hideTests: Bool, hideReviewed: Bool, anyReviewed: Bool,
+        grouped: Bool = true
     ) -> [MenuEntry] {
         var entries: [MenuEntry] = [
             .header(name),
@@ -150,6 +151,9 @@ public enum ContextMenus {
             )),
             .item(MenuItem("Open file", CommandInvocation(name: "diff.edit"))),
             .separator,
+            .item(MenuItem(
+                "Group by plugin & layer", CommandInvocation(name: "diff.group.toggle"), checked: grouped
+            )),
             .item(MenuItem(
                 "Hide test files", CommandInvocation(name: "diff.tests.toggle"), checked: hideTests
             )),
@@ -168,7 +172,8 @@ public enum ContextMenus {
 
     /// Right-clicking a folder in the Diff tab's file tree.
     public static func diffFolder(
-        path: String, label: String, allReviewed: Bool, hideTests: Bool, hideReviewed: Bool, anyReviewed: Bool
+        path: String, label: String, allReviewed: Bool, hideTests: Bool, hideReviewed: Bool, anyReviewed: Bool,
+        grouped: Bool = true
     ) -> [MenuEntry] {
         var entries: [MenuEntry] = [
             .header(label),
@@ -178,6 +183,9 @@ public enum ContextMenus {
                 checked: allReviewed
             )),
             .separator,
+            .item(MenuItem(
+                "Group by plugin & layer", CommandInvocation(name: "diff.group.toggle"), checked: grouped
+            )),
             .item(MenuItem(
                 "Hide test files", CommandInvocation(name: "diff.tests.toggle"), checked: hideTests
             )),

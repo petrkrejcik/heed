@@ -43,6 +43,10 @@ public struct DiffReview: Hashable, Sendable {
     public private(set) var selected: String?
     /// Folders closed in the tree, by folder path.
     public var collapsed: Set<String> = []
+    /// Architectural groups closed in grouped mode, by group id.
+    public var collapsedGroups: Set<String> = []
+    /// Grounding metadata per file (human name, layer, plugin, role, in-diff graph, sibling test).
+    public var contexts: [String: DiffFileContext] = [:]
     /// The selected file's sides, once read.
     public var contents: FileContents?
     public var cursor: DiffCursor?
@@ -58,26 +62,52 @@ public struct DiffReview: Hashable, Sendable {
     public var selectedIndex: Int? { selected.flatMap { path in files.firstIndex { $0.path == path } } }
     public var tree: DiffTree { DiffTree(files) }
 
+    public func context(for file: FileDiff) -> DiffFileContext {
+        contexts[file.path] ?? DiffContext.fallbackContext(for: file)
+    }
+
     /// A fresh read. The file you were on stays selected (and its contents, until they are read again) when it is
-    /// still changed; else the first file. Folders it sits in open.
-    public mutating func apply(_ snapshot: DiffSnapshot) {
+    /// still changed; else the first file in the active order. Folders and groups it sits in open.
+    public mutating func apply(_ snapshot: DiffSnapshot, grouped: Bool = false) {
         scope = snapshot.scope
         files = DiffTree(snapshot.files).files
         commits = snapshot.commits
         mergeBase = snapshot.mergeBase
         base = snapshot.base
+        // Immediate path-based grounding so labels/groups are ready on frame 1; full text analysis replaces it async.
+        let fresh = DiffContext.analyze(files: files)
+        if contexts.isEmpty {
+            contexts = fresh
+        } else {
+            // Preserve previously analyzed graph/exports for files still in the snapshot until async refresh lands.
+            var merged = fresh
+            for file in files {
+                if let existing = contexts[file.path] { merged[file.path] = existing }
+            }
+            contexts = merged
+        }
         let keep = selected.flatMap { path in files.contains { $0.path == path } ? path : nil }
-        select(keep ?? files.first?.path)
+        let first = grouped
+            ? DiffContext.groups(files: files, contexts: contexts).first?.files.first?.path
+            : files.first?.path
+        select(keep ?? first)
     }
 
-    /// Shows the file at `path` (nil: none), opening the folders it is in.
+    /// Shows the file at `path` (nil: none), opening the folders and architectural group it sits in.
     public mutating func select(_ path: String?) {
         if path != selected {
             contents = nil
             cursor = nil
         }
         selected = path
-        if let path { collapsed.subtract(DiffTree.folders(containing: path, in: tree)) }
+        if let path {
+            collapsed.subtract(DiffTree.folders(containing: path, in: tree))
+            if let file = files.first(where: { $0.path == path }) {
+                let ctx = context(for: file)
+                let plugin = ctx.plugin ?? path.split(separator: "/").first.map(String.init) ?? "Root"
+                collapsedGroups.remove("group:\(plugin)::\(ctx.layer.rawValue)")
+            }
+        }
     }
 
     /// `]f` / `[f`: the next or previous file, stopping at either end. False when there is none to go to.
@@ -104,6 +134,18 @@ public struct DiffReview: Hashable, Sendable {
         DiffTree(visibleFiles(reviewed: reviewed, hideTests: hideTests))
     }
 
+    public func visibleGroups(reviewed: ReviewedFiles, hideTests: Bool) -> [DiffFileGroup] {
+        DiffContext.groups(files: visibleFiles(reviewed: reviewed, hideTests: hideTests), contexts: contexts)
+    }
+
+    /// Files in the exact visual order currently displayed (`j`/`k` and `x` advance along this order).
+    public func orderedVisibleFiles(reviewed: ReviewedFiles, hideTests: Bool, grouped: Bool) -> [FileDiff] {
+        if grouped {
+            return visibleGroups(reviewed: reviewed, hideTests: hideTests).flatMap(\.files)
+        }
+        return visibleFiles(reviewed: reviewed, hideTests: hideTests)
+    }
+
     public func testFileCount() -> Int {
         files.count(where: \.isTestFile)
     }
@@ -112,9 +154,12 @@ public struct DiffReview: Hashable, Sendable {
         relevantFiles(hideTests: hideTests).count { reviewed.isReviewed($0) }
     }
 
-    public func visibleIndex(of path: String?, reviewed: ReviewedFiles, hideTests: Bool) -> Int? {
+    public func visibleIndex(
+        of path: String?, reviewed: ReviewedFiles, hideTests: Bool, grouped: Bool = false
+    ) -> Int? {
         guard let path else { return nil }
-        return visibleFiles(reviewed: reviewed, hideTests: hideTests).firstIndex { $0.path == path }
+        return orderedVisibleFiles(reviewed: reviewed, hideTests: hideTests, grouped: grouped)
+            .firstIndex { $0.path == path }
     }
 
     /// Every file inside `folder` (a tree folder id like `"x-pack/plugins/chat/public"`).
@@ -123,10 +168,12 @@ public struct DiffReview: Hashable, Sendable {
         return files.filter { $0.path.hasPrefix(prefix) }
     }
 
-    /// Moves selection along `visibleFiles`, stopping at either end.
+    /// Moves selection along visible files in the active display order, stopping at either end.
     @discardableResult
-    public mutating func moveVisibleFile(by delta: Int, reviewed: ReviewedFiles, hideTests: Bool) -> Bool {
-        let list = visibleFiles(reviewed: reviewed, hideTests: hideTests)
+    public mutating func moveVisibleFile(
+        by delta: Int, reviewed: ReviewedFiles, hideTests: Bool, grouped: Bool = false
+    ) -> Bool {
+        let list = orderedVisibleFiles(reviewed: reviewed, hideTests: hideTests, grouped: grouped)
         guard !list.isEmpty else { return false }
         let from = selected.flatMap { path in list.firstIndex { $0.path == path } } ?? (delta > 0 ? -1 : list.count)
         let to = from + delta
@@ -136,15 +183,18 @@ public struct DiffReview: Hashable, Sendable {
     }
 
     /// Ensures `selected` is still visible after a filter toggle or snapshot reload.
-    public mutating func ensureVisibleSelection(reviewed: ReviewedFiles, hideTests: Bool) {
-        let list = visibleFiles(reviewed: reviewed, hideTests: hideTests)
+    public mutating func ensureVisibleSelection(reviewed: ReviewedFiles, hideTests: Bool, grouped: Bool = false) {
+        let list = orderedVisibleFiles(reviewed: reviewed, hideTests: hideTests, grouped: grouped)
         if let selected, list.contains(where: { $0.path == selected }) { return }
         select(list.first?.path)
     }
 
     /// The next unreviewed file after `path` (wrapping around), skipping hidden test files.
-    public func nextUnreviewed(after path: String, reviewed: ReviewedFiles, hideTests: Bool) -> String? {
-        let list = relevantFiles(hideTests: hideTests)
+    public func nextUnreviewed(
+        after path: String, reviewed: ReviewedFiles, hideTests: Bool, grouped: Bool = false
+    ) -> String? {
+        let raw = relevantFiles(hideTests: hideTests)
+        let list = grouped ? DiffContext.groups(files: raw, contexts: contexts).flatMap(\.files) : raw
         guard !list.isEmpty else { return nil }
         let start = list.firstIndex { $0.path == path } ?? -1
         for step in 1 ..< list.count {
