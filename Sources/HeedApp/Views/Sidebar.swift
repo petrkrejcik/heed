@@ -160,7 +160,7 @@ struct TaskRow: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     Text(task.title)
-                        .font(Theme.ui(13, weight: isCursor ? .semibold : .medium))
+                        .font(Theme.ui(13, weight: (isCursor || rollup.needsYou) ? .semibold : .medium))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 4)
@@ -172,8 +172,14 @@ struct TaskRow: View {
         .padding(.leading, 16)
         .padding(.trailing, 12)
         .padding(.vertical, 9)
-        .background(isCursor ? Theme.selected : .clear)
-        .overlay(alignment: .leading) { if isCursor { CursorBar() } }
+        .background(isCursor ? Theme.selected : attentionColor.map { $0.opacity(0.06) } ?? .clear)
+        .overlay(alignment: .leading) {
+            if isCursor {
+                CursorBar()
+            } else if let color = attentionColor {
+                color.opacity(0.85).frame(width: 2.5)
+            }
+        }
         .overlay(alignment: .topLeading) {
             if let hint { HintBadge(label: hint).padding(.leading, 8).padding(.top, 8) }
         }
@@ -207,6 +213,16 @@ struct TaskRow: View {
     private func open(_ tag: TaskTag) { model.clickTag(tag, of: task.id) }
 
     private func tagList(now: Date) -> [TaskTag] { TaskTag.of(task, rollup: rollup, pull: pull, now: now) }
+
+    /// Accent color for rows waiting on you (blocked, asking, or unread done).
+    private var attentionColor: Color? {
+        switch rollup.agent?.state {
+        case .blocked: Theme.block
+        case .asking: Theme.ask
+        case .done: Theme.done
+        default: nil
+        }
+    }
 
     /// "2 agents · running jest · 2m"; a single agent just says what it does.
     private var activity: String {
